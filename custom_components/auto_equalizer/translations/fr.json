@@ -1,0 +1,90 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sélectionner la barre JBL",
+        "description": "Choisissez l'appareil JBL Bar 1000 MK1 géré par SH1FT-W/jbl-bar.",
+        "data": {
+          "jbl_device_id": "Appareil JBL Bar"
+        }
+      },
+      "sources": {
+        "title": "Sources musicales et entité AI Task",
+        "description": "Sélectionnez les lecteurs media_player à surveiller (par ordre de priorité) et l'entité ai_task utilisée pour la classification.",
+        "data": {
+          "source_media_players": "Lecteurs media_player sources",
+          "ai_task_entity_id": "Entité AI Task"
+        }
+      }
+    },
+    "error": {
+      "missing_eq_bands": "L'appareil JBL sélectionné n'expose pas les 7 bandes d'égalisation requises.",
+      "missing_smart_mode": "L'appareil JBL sélectionné n'expose pas le switch smart_mode requis.",
+      "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source."
+    },
+    "abort": {
+      "already_configured": "Cet appareil JBL Bar est déjà configuré dans AutoEqualizer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options AutoEqualizer",
+        "data": {
+          "source_media_players": "Lecteurs media_player sources",
+          "ai_task_entity_id": "Entité AI Task",
+          "debounce_miss_s": "Temporisation cache miss (secondes)",
+          "restore_cinema": "Restaurer le profil cinéma sur source vidéo/TV",
+          "video_sources": "Sources vidéo/TV",
+          "allow_music_on_video_sources": "Lecteurs autorisés à jouer de la musique sur source vidéo"
+        }
+      }
+    },
+    "error": {
+      "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source."
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Activé"
+      },
+      "dry_run": {
+        "name": "Mode simulation (dry run)"
+      }
+    },
+    "sensor": {
+      "active_profile": {
+        "name": "Profil actif",
+        "state": {
+          "classical_orchestral": "Classique / Orchestral",
+          "jazz_acoustic": "Jazz / Acoustique",
+          "vocal_spoken": "Vocal / Parlé",
+          "rock_pop": "Rock / Pop",
+          "electronic_bass": "Électro / Basses",
+          "neutral": "Neutre",
+          "cinema": "Cinéma",
+          "unconverged": "Non convergé",
+          "none": "Aucun"
+        }
+      },
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "idle": "Veille",
+          "music_active": "Musique active",
+          "movie_passive": "Film passif",
+          "manual_override": "Retouche manuelle"
+        }
+      }
+    },
+    "button": {
+      "reset_override": {
+        "name": "Réarmer après retouche manuelle"
+      },
+      "invalidate_cache": {
+        "name": "Invalider l'entrée de cache courante"
+      }
+    }
+  }
+}

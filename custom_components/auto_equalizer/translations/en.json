@@ -1,0 +1,90 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select JBL Bar device",
+        "description": "Choose the JBL Bar 1000 MK1 device managed by SH1FT-W/jbl-bar.",
+        "data": {
+          "jbl_device_id": "JBL Bar device"
+        }
+      },
+      "sources": {
+        "title": "Select sources and AI Task",
+        "description": "Choose the media_player sources to monitor (in priority order) and the ai_task entity used for music classification.",
+        "data": {
+          "source_media_players": "Source media players",
+          "ai_task_entity_id": "AI Task entity"
+        }
+      }
+    },
+    "error": {
+      "missing_eq_bands": "The selected JBL device does not expose all 7 EQ band entities.",
+      "missing_smart_mode": "The selected JBL device does not expose the smart_mode switch entity.",
+      "no_media_player_selected": "Select at least one media_player source."
+    },
+    "abort": {
+      "already_configured": "This JBL Bar device is already configured in AutoEqualizer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AutoEqualizer options",
+        "data": {
+          "source_media_players": "Source media players",
+          "ai_task_entity_id": "AI Task entity",
+          "debounce_miss_s": "Cache miss debounce (seconds)",
+          "restore_cinema": "Restore cinema profile on video/TV source",
+          "video_sources": "Video/TV sources",
+          "allow_music_on_video_sources": "Players allowed to play music on video sources"
+        }
+      }
+    },
+    "error": {
+      "no_media_player_selected": "Select at least one media_player source."
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Enabled"
+      },
+      "dry_run": {
+        "name": "Dry run"
+      }
+    },
+    "sensor": {
+      "active_profile": {
+        "name": "Active profile",
+        "state": {
+          "classical_orchestral": "Classical / Orchestral",
+          "jazz_acoustic": "Jazz / Acoustic",
+          "vocal_spoken": "Vocal / Spoken",
+          "rock_pop": "Rock / Pop",
+          "electronic_bass": "Electronic / Bass",
+          "neutral": "Neutral",
+          "cinema": "Cinema",
+          "unconverged": "Unconverged",
+          "none": "None"
+        }
+      },
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "idle": "Idle",
+          "music_active": "Music active",
+          "movie_passive": "Movie passive",
+          "manual_override": "Manual override"
+        }
+      }
+    },
+    "button": {
+      "reset_override": {
+        "name": "Reset manual override"
+      },
+      "invalidate_cache": {
+        "name": "Invalidate current cache entry"
+      }
+    }
+  }
+}

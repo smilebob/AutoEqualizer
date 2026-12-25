@@ -1,0 +1,173 @@
+[
+  {
+    "entity_id": "number.jbl_bar_1000_eq_125_hz",
+    "unique_id": "jbl_bar_1000_eq_125",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_250_hz",
+    "unique_id": "jbl_bar_1000_eq_250",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_500_hz",
+    "unique_id": "jbl_bar_1000_eq_500",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_1000_hz",
+    "unique_id": "jbl_bar_1000_eq_1000",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_2000_hz",
+    "unique_id": "jbl_bar_1000_eq_2000",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_4000_hz",
+    "unique_id": "jbl_bar_1000_eq_4000",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_eq_8000_hz",
+    "unique_id": "jbl_bar_1000_eq_8000",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "eq_band",
+    "disabled_by": null,
+    "initial_state": "0.0"
+  },
+  {
+    "entity_id": "switch.jbl_bar_1000_smart_mode",
+    "unique_id": "jbl_bar_1000_smart_mode",
+    "domain": "switch",
+    "platform": "jbl_bar",
+    "translation_key": "smart_mode",
+    "disabled_by": null,
+    "initial_state": "on"
+  },
+  {
+    "entity_id": "switch.jbl_bar_1000_power",
+    "unique_id": "jbl_bar_1000_power",
+    "domain": "switch",
+    "platform": "jbl_bar",
+    "translation_key": "power",
+    "disabled_by": null,
+    "initial_state": "on"
+  },
+  {
+    "entity_id": "sensor.jbl_bar_1000_source",
+    "unique_id": "jbl_bar_1000_source",
+    "domain": "sensor",
+    "platform": "jbl_bar",
+    "translation_key": "source",
+    "disabled_by": null,
+    "initial_state": "Bluetooth"
+  },
+  {
+    "entity_id": "sensor.jbl_bar_1000_audio_format",
+    "unique_id": "jbl_bar_1000_audio_format",
+    "domain": "sensor",
+    "platform": "jbl_bar",
+    "translation_key": "audio_format",
+    "disabled_by": null,
+    "initial_state": "PCM"
+  },
+  {
+    "entity_id": "media_player.jbl_bar_1000",
+    "unique_id": "jbl_bar_1000_media_player",
+    "domain": "media_player",
+    "platform": "jbl_bar",
+    "translation_key": null,
+    "disabled_by": null,
+    "initial_state": "idle"
+  },
+  {
+    "entity_id": "number.jbl_bar_1000_audio_sync",
+    "unique_id": "jbl_bar_1000_audio_sync",
+    "domain": "number",
+    "platform": "jbl_bar",
+    "translation_key": "audio_sync",
+    "disabled_by": null,
+    "initial_state": "0"
+  },
+  {
+    "entity_id": "button.jbl_bar_1000_bass",
+    "unique_id": "jbl_bar_1000_bass",
+    "domain": "button",
+    "platform": "jbl_bar",
+    "translation_key": "bass",
+    "disabled_by": null,
+    "initial_state": "unknown"
+  },
+  {
+    "entity_id": "switch.jbl_bar_1000_nightmode",
+    "unique_id": "jbl_bar_1000_night_mode",
+    "domain": "switch",
+    "platform": "jbl_bar",
+    "translation_key": "night_mode",
+    "disabled_by": null,
+    "initial_state": "off"
+  },
+  {
+    "entity_id": "switch.jbl_bar_1000_pure_voice",
+    "unique_id": "jbl_bar_1000_pure_voice",
+    "domain": "switch",
+    "platform": "jbl_bar",
+    "translation_key": "pure_voice",
+    "disabled_by": null,
+    "initial_state": "off"
+  },
+  {
+    "entity_id": "select.jbl_bar_1000_rear_volume",
+    "unique_id": "jbl_bar_1000_rear_volume",
+    "domain": "select",
+    "platform": "jbl_bar",
+    "translation_key": "rear_volume",
+    "disabled_by": null,
+    "initial_state": "mid"
+  },
+  {
+    "entity_id": "select.jbl_bar_1000_eq_preset",
+    "unique_id": "jbl_bar_1000_eq_preset",
+    "domain": "select",
+    "platform": "jbl_bar",
+    "translation_key": "eq_preset",
+    "disabled_by": null,
+    "initial_state": "Standard"
+  },
+  {
+    "entity_id": "sensor.jbl_bar_1000_play_medium",
+    "unique_id": "jbl_bar_1000_play_medium",
+    "domain": "sensor",
+    "platform": "jbl_bar",
+    "translation_key": "play_medium",
+    "disabled_by": "integration",
+    "initial_state": "unknown"
+  }
+]

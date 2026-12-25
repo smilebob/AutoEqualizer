@@ -1,0 +1,73 @@
+"""Immutable acoustic profiles for the JBL Bar 1000 MK1."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+
+from .const import EQ_BANDS, ProfileId
+
+
+@dataclass(frozen=True, slots=True)
+class AcousticProfile:
+    """Target soundbar state for a named acoustic profile."""
+
+    profile_id: ProfileId
+    smart_mode: bool
+    bands_db: Mapping[int, float]
+
+
+def _make_profile(
+    profile_id: ProfileId,
+    *,
+    smart_mode: bool,
+    gains: tuple[float, float, float, float, float, float, float],
+) -> AcousticProfile:
+    """Build an immutable AcousticProfile from ordered 7-band gains."""
+    return AcousticProfile(
+        profile_id=profile_id,
+        smart_mode=smart_mode,
+        bands_db=MappingProxyType(dict(zip(EQ_BANDS, gains, strict=True))),
+    )
+
+
+DEFAULT_PROFILES: Mapping[ProfileId, AcousticProfile] = MappingProxyType(
+    {
+        ProfileId.CLASSICAL_ORCHESTRAL: _make_profile(
+            ProfileId.CLASSICAL_ORCHESTRAL,
+            smart_mode=False,
+            gains=(-3.5, -1.5, 0.0, 0.5, 1.0, 1.5, 1.0),
+        ),
+        ProfileId.JAZZ_ACOUSTIC: _make_profile(
+            ProfileId.JAZZ_ACOUSTIC,
+            smart_mode=False,
+            gains=(-1.5, -0.5, 0.5, 1.0, 1.0, 0.5, 0.0),
+        ),
+        ProfileId.VOCAL_SPOKEN: _make_profile(
+            ProfileId.VOCAL_SPOKEN,
+            smart_mode=False,
+            gains=(-4.0, -2.0, 0.5, 2.0, 2.0, 0.5, -0.5),
+        ),
+        ProfileId.ROCK_POP: _make_profile(
+            ProfileId.ROCK_POP,
+            smart_mode=False,
+            gains=(-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 1.0),
+        ),
+        ProfileId.ELECTRONIC_BASS: _make_profile(
+            ProfileId.ELECTRONIC_BASS,
+            smart_mode=False,
+            gains=(1.5, -1.5, -0.5, 0.0, 0.5, 1.5, 1.5),
+        ),
+        ProfileId.NEUTRAL: _make_profile(
+            ProfileId.NEUTRAL,
+            smart_mode=False,
+            gains=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        ),
+        ProfileId.CINEMA: _make_profile(
+            ProfileId.CINEMA,
+            smart_mode=True,
+            gains=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        ),
+    }
+)
