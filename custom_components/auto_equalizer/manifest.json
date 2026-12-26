@@ -1,7 +1,7 @@
 {
   "domain": "auto_equalizer",
   "name": "AutoEqualizer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "codeowners": ["@smilebob"],
   "config_flow": true,
   "dependencies": [],

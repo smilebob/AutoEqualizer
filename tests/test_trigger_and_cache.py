@@ -242,6 +242,55 @@ def test_video_source_not_blocked_by_unallowed_music_player() -> None:
     )
 
 
+def test_speaker_without_content_type_allowed_on_video_source() -> None:
+    """Non-TV speaker without media_content_type stays eligible on video source."""
+    speaker = PlayerSnapshot(
+        entity_id="media_player.salon_3",
+        state="playing",
+        device_class="speaker",
+        content_type=None,
+        title="Minas Morgul",
+    )
+    tv_no_type = PlayerSnapshot(
+        entity_id="media_player.tv_box",
+        state="playing",
+        device_class="tv",
+        content_type=None,
+        title="Some Show",
+    )
+    assert (
+        is_music_eligible(
+            {"media_player.salon_3": speaker},
+            ["media_player.salon_3"],
+            "tv",
+            DEFAULT_VIDEO_SOURCES,
+            ["media_player.salon_3"],
+        )
+        is not None
+    )
+    assert (
+        is_video_source(
+            {"media_player.salon_3": speaker},
+            ["media_player.salon_3"],
+            "tv",
+            None,
+            DEFAULT_VIDEO_SOURCES,
+            ["media_player.salon_3"],
+        )
+        is False
+    )
+    assert (
+        is_music_eligible(
+            {"media_player.tv_box": tv_no_type},
+            ["media_player.tv_box"],
+            "tv",
+            DEFAULT_VIDEO_SOURCES,
+            ["media_player.tv_box"],
+        )
+        is None
+    )
+
+
 async def test_cache_fifo_dirty_and_corrupt_recovery(hass: HomeAssistant) -> None:
     """Cache avoids disk write on hit, evicts FIFO, and resets on corrupt JSON."""
     cache = ClassificationCache(hass, "entry_1", max_entries=2, save_delay_s=30.0)

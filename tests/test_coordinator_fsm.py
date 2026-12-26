@@ -368,6 +368,8 @@ async def test_disable_mid_flight_and_unconverged_recovery(hass: HomeAssistant) 
     assert coordinator.last_decision_reason == DecisionReason.DISABLED_NOOP
 
     coordinator.set_enabled(True)
+    await asyncio.sleep(0.06)
+    assert coordinator.mode == DurableMode.MUSIC_ACTIVE
     assert isinstance(hass.states.get("media_player.spotify"), State)
     await coordinator.async_reset_override()
     await coordinator.async_invalidate_current_cache()

@@ -169,7 +169,7 @@ def _is_player_music_playing(
     """Check whether a snapshot represents active music playback."""
     if snapshot.state != "playing":
         return False
-    if is_shared_video_player(snapshot, allow_music_on_video_sources):
+    if snapshot.device_class == "tv":
         return snapshot.content_type == "music"
     return snapshot.content_type in (None, "", "music")
 
@@ -237,10 +237,8 @@ def is_video_source(
             if entity_id not in ordered_ids:
                 continue
             snapshot = snapshots.get(entity_id)
-            if (
-                snapshot is not None
-                and snapshot.state == "playing"
-                and snapshot.content_type == "music"
+            if snapshot is not None and _is_player_music_playing(
+                snapshot, allow_music_on_video_sources
             ):
                 return False
         return True

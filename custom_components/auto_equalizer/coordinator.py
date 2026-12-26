@@ -197,7 +197,16 @@ class AutoEqualizerCoordinator:
             self._expected_profile = None
             self._mode = DurableMode.IDLE
             self._last_reason = DecisionReason.DISABLED_NOOP
+            self._notify()
+            return
+
+        if self._last_reason == DecisionReason.DISABLED_NOOP:
+            self._last_reason = DecisionReason.NO_DIFF_NOOP
         self._notify()
+        if not self._shutting_down:
+            eligible = self._active_eligible_music()
+            if eligible is not None:
+                self._schedule_music_decision(eligible, immediate=True)
 
     def set_dry_run(self, dry_run: bool) -> None:
         """Toggle dry-run mode; enabling it disarms expected_profile."""
