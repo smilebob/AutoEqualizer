@@ -94,11 +94,11 @@ async def test_config_flow_optional_smart_mode_and_bar_300_default(
     assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.COMPACT.value
 
 
-async def test_config_flow_bar_1300_mk2_defaults_to_subwoofer(
+async def test_config_flow_bar_1300_mk2_and_mk1_defaults(
     hass: HomeAssistant,
 ) -> None:
-    """Bar 1300 MK2 must NOT match '300' as compact; defaults to subwoofer."""
-    bar_1300 = await setup_jbl_device(
+    """Bar 1300 MK2 / 1300X default to flagship; Bar 1300 MK1 defaults to subwoofer."""
+    bar_1300_mk2 = await setup_jbl_device(
         hass,
         device_name="JBL Bar 1300 MK2",
         device_model="Bar 1300 MK2",
@@ -107,7 +107,7 @@ async def test_config_flow_bar_1300_mk2_defaults_to_subwoofer(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_JBL_DEVICE_ID: bar_1300}
+        result["flow_id"], {CONF_JBL_DEVICE_ID: bar_1300_mk2}
     )
     created = await hass.config_entries.flow.async_configure(
         result["flow_id"],
@@ -117,7 +117,59 @@ async def test_config_flow_bar_1300_mk2_defaults_to_subwoofer(
         },
     )
     assert created["type"] is FlowResultType.CREATE_ENTRY
-    assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.SUBWOOFER.value
+    assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.FLAGSHIP.value
+    await hass.config_entries.async_remove(created["result"].entry_id)
+
+    bar_1300x = await setup_jbl_device(
+        hass,
+        device_name="JBL Bar 1300X",
+        device_model="Bar 1300X",
+    )
+    r_x = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    r_x = await hass.config_entries.flow.async_configure(
+        r_x["flow_id"], {CONF_JBL_DEVICE_ID: bar_1300x}
+    )
+    c_x = await hass.config_entries.flow.async_configure(
+        r_x["flow_id"],
+        {
+            CONF_SOURCE_MEDIA_PLAYERS: ["media_player.spotify"],
+            CONF_AI_TASK_ENTITY_ID: "ai_task.local_llm",
+        },
+    )
+    assert c_x["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.FLAGSHIP.value
+    await hass.config_entries.async_remove(c_x["result"].entry_id)
+
+    bar_1300_mk1 = await setup_jbl_device(
+        hass,
+        device_name="JBL Bar 1300",
+        device_model="Bar 1300 MK1",
+    )
+    r_1 = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    r_1 = await hass.config_entries.flow.async_configure(
+        r_1["flow_id"], {CONF_JBL_DEVICE_ID: bar_1300_mk1}
+    )
+    c_1 = await hass.config_entries.flow.async_configure(
+        r_1["flow_id"],
+        {
+            CONF_SOURCE_MEDIA_PLAYERS: ["media_player.spotify"],
+            CONF_AI_TASK_ENTITY_ID: "ai_task.local_llm",
+        },
+    )
+    assert c_1["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.SUBWOOFER.value
+
+    from custom_components.auto_equalizer.config_flow import _suggest_hardware_profile
+
+    assert _suggest_hardware_profile("Bar 1300 MK2", "Room 300") == "flagship"
+    assert _suggest_hardware_profile("Bar 1300-MK2", None) == "flagship"
+    assert _suggest_hardware_profile("Bar 1300 MKII", None) == "flagship"
+    assert _suggest_hardware_profile("Bar 1300XM2", None) == "flagship"
+    assert _suggest_hardware_profile("Bar 1000", "Suite 300W") == "subwoofer"
+    assert _suggest_hardware_profile("Bar 1300", "X - Living") == "subwoofer"
+    assert _suggest_hardware_profile("Bar 300MK2", None) == "compact"
 
 
 async def test_config_flow_bar_3000_and_invalid_options_default(

@@ -15,6 +15,8 @@ from .const import (
     GENERIC_ALBUM_BLACKLIST,
     MAX_METADATA_LEN,
     OPAQUE_STREAM_RE,
+    SPEAKER_AUDIO_CONTENT_TYPES,
+    TV_AUDIO_CONTENT_TYPES,
     VIDEO_AUDIO_FORMAT_TOKENS,
 )
 
@@ -34,6 +36,10 @@ class PlayerSnapshot:
     artist: str = ""
     album: str = ""
     title: str = ""
+    series_title: str = ""
+    channel: str = ""
+    playlist: str = ""
+    app_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +53,12 @@ class NormalizedTrack:
     cache_key: str | None
     is_opaque: bool
     is_empty: bool
+    series_title: str = ""
+    channel: str = ""
+    playlist: str = ""
+    app_name: str = ""
+    content_type: str | None = None
+    cache_scope: str = "track"
 
 
 def _clean_raw(value: object) -> str:
@@ -71,12 +83,23 @@ def _build_cache_key(
     artist: str,
     album: str,
     title: str,
+    *,
+    series_title: str = "",
+    channel: str = "",
+    content_type: str | None = None,
 ) -> str | None:
     """Build composite JSON-safe cache key or None if non-cacheable."""
     norm_album_artist = _normalize_key_part(album_artist)
     norm_artist = _normalize_key_part(artist)
     norm_album = _normalize_key_part(album, strip_edition=True)
     norm_title = _normalize_key_part(title)
+    norm_series = _normalize_key_part(series_title)
+    norm_channel = _normalize_key_part(channel)
+
+    if content_type == "podcast":
+        podcast_show = norm_series or norm_album
+        if podcast_show and podcast_show not in GENERIC_ALBUM_BLACKLIST:
+            return f"series:{podcast_show}"
 
     album_artist_eff = norm_album_artist or norm_artist
     if (
@@ -87,11 +110,29 @@ def _build_cache_key(
     ):
         return f"album:{album_artist_eff}\x1f{norm_album}"
 
+    if norm_series and norm_series not in GENERIC_ALBUM_BLACKLIST:
+        return f"series:{norm_series}"
+
     track_artist_eff = norm_artist if norm_artist not in COMPILATION_ARTISTS else ""
     if track_artist_eff and norm_title:
         return f"title:{track_artist_eff}\x1f{norm_title}"
 
+    if norm_channel and norm_channel not in GENERIC_ALBUM_BLACKLIST:
+        if norm_title:
+            return f"channel:{norm_channel}\x1f{norm_title}"
+        return f"channel:{norm_channel}"
+
     return None
+
+
+def _cache_scope_for_key(cache_key: str | None) -> str:
+    """Derive LLM classification scope from deterministic cache key prefix."""
+    if cache_key:
+        if cache_key.startswith("album:"):
+            return "album"
+        if cache_key.startswith("series:"):
+            return "series"
+    return "track"
 
 
 def extract_snapshot(entity_id: str, state: State | None) -> PlayerSnapshot:
@@ -101,34 +142,59 @@ def extract_snapshot(entity_id: str, state: State | None) -> PlayerSnapshot:
     attrs = state.attributes
     raw_dc = attrs.get("device_class")
     raw_ct = attrs.get("media_content_type")
+    device_class = raw_dc.strip().casefold() if isinstance(raw_dc, str) else None
+    content_type = raw_ct.strip().casefold() if isinstance(raw_ct, str) else None
     return PlayerSnapshot(
         entity_id=entity_id,
         state=state.state,
-        device_class=raw_dc.casefold() if isinstance(raw_dc, str) else None,
-        content_type=raw_ct.casefold() if isinstance(raw_ct, str) else None,
+        device_class=device_class or None,
+        content_type=content_type or None,
         album_artist=_clean_raw(attrs.get("media_album_artist")),
         artist=_clean_raw(attrs.get("media_artist")),
         album=_clean_raw(attrs.get("media_album_name")),
         title=_clean_raw(attrs.get("media_title")),
+        series_title=_clean_raw(attrs.get("media_series_title")),
+        channel=_clean_raw(attrs.get("media_channel")),
+        playlist=_clean_raw(attrs.get("media_playlist")),
+        app_name=_clean_raw(attrs.get("app_name")),
     )
+
+
+def _strip_opaque_url(value: str) -> tuple[str, bool]:
+    """Return ('', True) if value is a raw stream URL, else (value, False)."""
+    if value and OPAQUE_STREAM_RE.match(value):
+        return "", True
+    return value, False
 
 
 def normalize_track(snapshot: PlayerSnapshot) -> NormalizedTrack:
     """Extract cleaned metadata and compute the cache key for a snapshot."""
     album_artist = _clean_raw(snapshot.album_artist)
     artist = _clean_raw(snapshot.artist)
-    album = _clean_raw(snapshot.album)
-    title = _clean_raw(snapshot.title)
+    album, album_opaque = _strip_opaque_url(_clean_raw(snapshot.album))
+    title, title_opaque = _strip_opaque_url(_clean_raw(snapshot.title))
+    series_title, series_opaque = _strip_opaque_url(_clean_raw(snapshot.series_title))
+    channel, channel_opaque = _strip_opaque_url(_clean_raw(snapshot.channel))
+    playlist = _clean_raw(snapshot.playlist)
+    app_name = _clean_raw(snapshot.app_name)
+    content_type = snapshot.content_type
 
-    is_opaque = bool(
-        (title and OPAQUE_STREAM_RE.match(title))
-        or (album and OPAQUE_STREAM_RE.match(album))
-    )
-    is_empty = not (title or album)
+    has_clean_identity = bool(title or album or series_title or channel)
+    any_opaque = album_opaque or title_opaque or series_opaque or channel_opaque
+    is_opaque = any_opaque and not has_clean_identity
+    is_empty = not has_clean_identity and not any_opaque
     cache_key = (
         None
         if is_opaque or is_empty
-        else _build_cache_key(album_artist, artist, album, title)
+        else _build_cache_key(
+            album_artist,
+            artist,
+            album,
+            title,
+            series_title=series_title,
+            channel=channel,
+            content_type=content_type,
+        )
     )
     return NormalizedTrack(
         album_artist=album_artist,
@@ -138,6 +204,12 @@ def normalize_track(snapshot: PlayerSnapshot) -> NormalizedTrack:
         cache_key=cache_key,
         is_opaque=is_opaque,
         is_empty=is_empty,
+        series_title=series_title,
+        channel=channel,
+        playlist=playlist,
+        app_name=app_name,
+        content_type=content_type,
+        cache_scope=_cache_scope_for_key(cache_key),
     )
 
 
@@ -162,16 +234,32 @@ def is_shared_video_player(
     )
 
 
+def is_audio_content_type(
+    content_type: str | None,
+    *,
+    is_tv: bool = False,
+) -> bool:
+    """Return True when media_content_type represents eligible audio content."""
+    if is_tv:
+        return content_type in TV_AUDIO_CONTENT_TYPES
+    return (
+        content_type is None
+        or content_type == ""
+        or content_type in SPEAKER_AUDIO_CONTENT_TYPES
+    )
+
+
 def _is_player_music_playing(
     snapshot: PlayerSnapshot,
     allow_music_on_video_sources: Collection[str],
 ) -> bool:
-    """Check whether a snapshot represents active music playback."""
+    """Check whether a snapshot represents active music or podcast playback."""
     if snapshot.state != "playing":
         return False
-    if snapshot.device_class == "tv":
-        return snapshot.content_type == "music"
-    return snapshot.content_type in (None, "", "music")
+    return is_audio_content_type(
+        snapshot.content_type,
+        is_tv=(snapshot.device_class == "tv"),
+    )
 
 
 def select_active_music_player(

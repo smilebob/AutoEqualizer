@@ -44,6 +44,27 @@ from .const import (
     HardwareProfile,
 )
 
+_COMPACT_MODEL_RE = re.compile(r"(?<!\d)300(?:[\s_-]*mk[\s_-]*[12])?(?![\da-z])")
+_FLAGSHIP_MODEL_RE = re.compile(
+    r"(?<!\d)1300(?:[\s_-]*x\b|[\s_-]*x?[\s_-]*(?:mk[\s_-]*(?:2|ii)|m2)\b)"
+)
+
+
+def _suggest_hardware_profile(
+    model: str | None,
+    name: str | None = None,
+) -> str:
+    """Infer initial HardwareProfile suggestion from model first, then name."""
+    for raw in (model, name):
+        hint = (raw or "").strip().casefold()
+        if not hint:
+            continue
+        if _FLAGSHIP_MODEL_RE.search(hint) is not None:
+            return HardwareProfile.FLAGSHIP.value
+        if _COMPACT_MODEL_RE.search(hint) is not None:
+            return HardwareProfile.COMPACT.value
+    return HardwareProfile.SUBWOOFER.value
+
 
 def _options_schema(defaults: dict[str, Any]) -> vol.Schema:
     """Build schema for AutoEqualizerOptionsFlow."""
@@ -143,11 +164,9 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
                     (device.name_by_user or device.name) if device else "JBL Bar"
                 ) or "JBL Bar"
                 self._suggested_media_player = caps.media_player
-                model_hint = ((device.model or "") if device else "").casefold()
-                self._suggested_hardware_profile = (
-                    HardwareProfile.COMPACT.value
-                    if re.search(r"(?<!\d)300(?!\d)", model_hint) is not None
-                    else HardwareProfile.SUBWOOFER.value
+                self._suggested_hardware_profile = _suggest_hardware_profile(
+                    device.model if device else None,
+                    device.name if device else None,
                 )
                 return await self.async_step_sources()
 

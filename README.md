@@ -4,9 +4,9 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-Home Assistant custom integration (HACS) that automatically adapts the audio settings of a **JBL Bar (JBL One series: Bar 300, 500, 700, 800, 1000, 1300 MK1 & MK2)** soundbar (controlled locally via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) based on the music currently playing.
+Home Assistant custom integration (HACS) that automatically adapts the audio settings of a **JBL Bar (JBL One series: Bar 300, 500, 700, 800, 1000, 1300, 1300X MK1 & MK2)** soundbar (controlled locally via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) based on the music currently playing.
 
-AutoEqualizer observes configured `media_player` sources, classifies tracks through Home Assistant's native [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) action into a closed catalog of 5 music profiles (plus `neutral` and a fixed `cinema` profile), caches results persistently in `.storage`, writes only the minimal EQ differential to the soundbar, yields to manual overrides, and restores `cinema` when video/TV playback starts.
+AutoEqualizer observes configured `media_player` sources (music, podcasts, and live radio), classifies audio through Home Assistant's native [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) action into a closed catalog of 7 active acoustic profiles (plus `neutral` and a fixed `cinema` profile), caches results persistently in `.storage`, writes only the minimal EQ differential to the soundbar, yields to manual overrides, and restores `cinema` when video/TV playback starts.
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ AutoEqualizer observes configured `media_player` sources, classifies tracks thro
 AutoEqualizer does not store any API key directly. Configure your API key (or local Ollama URL) in Home Assistant's native provider integration, create an **AI Task** sub-entry (`ai_task.<name>`), and select it during setup.
 
 1. Select your JBL Bar device (EQ bands, optional `smart_mode`, optional `sound_mode`, `power`, `source`, `audio_format`, and optional `play_medium` are discovered dynamically from the entity registry).
-2. Choose the source `media_player` entities to monitor (in priority order), your `ai_task` entity, and your **hardware profile** (`subwoofer` for Bar 500/700/800/1000/1300 MK1 & MK2, or `compact` for Bar 300 / no external subwoofer).
+2. Choose the source `media_player` entities to monitor (in priority order), your `ai_task` entity, and your **hardware profile** (`subwoofer` for 10" sub Bar 500/700/800/1000 MK1 & MK2 and Bar 1300 MK1, `flagship` for 12" / dual-8" multi-tweeter Bar 1300 MK2 & Bar 1300X, or `compact` for Bar 300 MK1 & MK2 without external subwoofer).
 3. On fresh installation, **`switch.auto_equalizer_dry_run` defaults to `on`**: no commands are sent to the soundbar while you verify decisions in `sensor.auto_equalizer_mode` and the logs.
 4. To inspect the exact band-by-band diff during `dry_run`, enable `INFO` logging for `custom_components.auto_equalizer` (e.g. via **Developer Tools → Actions → `logger.set_level`**):
    ```yaml
@@ -40,27 +40,45 @@ Home Assistant UI translations are included in **English** and **French**.
 
 The LLM never generates raw dB values; it classifies into a closed set of profiles mapped locally to bounded 7-band EQ curves (`-12..+12 dB`, step `0.5 dB`, positive gain capped at `+3.0 dB`).
 
-### Subwoofer Profile (`subwoofer` — Bar 500/700/800/1000/1300 MK1 & MK2)
+### Subwoofer Profile (`subwoofer` — 10" Sub: Bar 500/700/800/1000 MK1 & MK2, Bar 1300 MK1)
 
 | Profile | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `classical_orchestral` | `False` | `-3.5` | `-1.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
-| `jazz_acoustic` | `False` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+1.0` | `+0.5` | `0.0` |
-| `vocal_spoken` | `False` | `-4.0` | `-2.0` | `+0.5` | `+2.0` | `+2.0` | `+0.5` | `-0.5` |
-| `rock_pop` | `False` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
-| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-0.5` | `0.0` | `+0.5` | `+1.5` | `+1.5` |
+| `classical_orchestral` | `False` | `-3.0` | `-1.5` | `0.0` | `+0.5` | `+0.5` | `+0.5` | `+1.5` |
+| `jazz_acoustic` | `False` | `-1.0` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `pop_vocal` | `False` | `0.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `rock_metal` | `False` | `+0.5` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+1.0` |
+| `hip_hop_urban` | `False` | `+1.0` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.5` |
+| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+1.0` | `+1.5` |
+| `vocal_spoken` | `False` | `-4.0` | `-2.5` | `0.0` | `+1.5` | `+2.0` | `+0.5` | `-1.0` |
 | `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
 | `cinema` *(fixed)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
 
-### Compact Profile (`compact` — Bar 300 / no external subwoofer)
+### Flagship Profile (`flagship` — 12" / Dual-8" Sub + Multi-Tweeters: Bar 1300 MK2, Bar 1300X)
 
 | Profile | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `classical_orchestral` | `False` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
-| `jazz_acoustic` | `False` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+1.0` | `+0.5` | `0.0` |
-| `vocal_spoken` | `False` | `-1.5` | `-0.5` | `+0.5` | `+2.0` | `+2.0` | `+0.5` | `-0.5` |
-| `rock_pop` | `False` | `0.0` | `0.0` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
-| `electronic_bass` | `False` | `+2.0` | `-0.5` | `-0.5` | `0.0` | `+0.5` | `+1.5` | `+1.5` |
+| `classical_orchestral` | `False` | `-3.5` | `-1.5` | `0.0` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `jazz_acoustic` | `False` | `-1.5` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+0.5` |
+| `pop_vocal` | `False` | `-0.5` | `-1.0` | `0.0` | `+0.5` | `+1.0` | `0.0` | `+1.0` |
+| `rock_metal` | `False` | `0.0` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+0.5` |
+| `hip_hop_urban` | `False` | `+0.5` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `electronic_bass` | `False` | `+1.0` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` |
+| `vocal_spoken` | `False` | `-4.5` | `-2.5` | `0.0` | `+1.5` | `+2.0` | `0.0` | `-1.0` |
+| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| `cinema` *(fixed)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+
+### Compact Profile (`compact` — Bar 300 MK1 & MK2 / no external subwoofer)
+
+| Profile | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `classical_orchestral` | `False` | `-1.5` | `-1.0` | `0.0` | `+0.5` | `+0.5` | `+0.5` | `+1.5` |
+| `jazz_acoustic` | `False` | `0.0` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `pop_vocal` | `False` | `+0.5` | `-1.0` | `0.0` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `rock_metal` | `False` | `+1.0` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+1.0` |
+| `hip_hop_urban` | `False` | `+1.5` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.5` |
+| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+1.0` | `+1.5` |
+| `vocal_spoken` | `False` | `-2.5` | `-1.5` | `0.0` | `+1.5` | `+2.0` | `+0.5` | `-1.0` |
 | `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
 | `cinema` *(fixed)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
 
@@ -68,7 +86,7 @@ The LLM never generates raw dB values; it classifies into a closed set of profil
 
 - `switch.autoequalizer_enabled` — Master switch (disabling leaves the soundbar untouched).
 - `switch.autoequalizer_dry_run` — Logged simulation mode with no hardware writes (`CONFIG`).
-- `sensor.autoequalizer_active_profile` — Active profile (`classical_orchestral`, `jazz_acoustic`, `vocal_spoken`, `rock_pop`, `electronic_bass`, `neutral`, `cinema`, `unconverged`, `none`).
+- `sensor.autoequalizer_active_profile` — Active profile (`classical_orchestral`, `jazz_acoustic`, `pop_vocal`, `rock_metal`, `hip_hop_urban`, `electronic_bass`, `vocal_spoken`, `neutral`, `cinema`, `unconverged`, `none`).
 - `sensor.autoequalizer_mode` — Durable FSM mode (`idle`, `music_active`, `movie_passive`, `manual_override`) with unrecorded diagnostic attributes (`last_decision_reason`, `last_source`, `last_latency_ms`, `cache_hits`, `last_error`).
 - `button.autoequalizer_reset_manual_override` — Clears manual override and re-evaluates immediately if music is playing.
 - `button.autoequalizer_invalidate_current_cache_entry` — Removes the current track/album from cache and re-evaluates if active.

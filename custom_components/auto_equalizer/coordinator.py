@@ -35,6 +35,7 @@ from .trigger import (
     NormalizedTrack,
     PlayerSnapshot,
     extract_snapshot,
+    is_audio_content_type,
     is_music_eligible,
     is_video_source,
     normalize_source,
@@ -260,9 +261,11 @@ class AutoEqualizerCoordinator:
         if self._is_video_active():
             is_shared = entity_id in self.config.allow_music_on_video_sources
             if is_shared and self._pause_grace_handle is not None:
-                if (
-                    new_snap.state in _TERMINAL_PLAYER_STATES
-                    or new_snap.content_type not in (None, "", "music")
+                if new_snap.state in _TERMINAL_PLAYER_STATES or not (
+                    is_audio_content_type(
+                        new_snap.content_type,
+                        is_tv=(new_snap.device_class == "tv"),
+                    )
                 ):
                     await self._enter_movie_passive()
                 return

@@ -401,7 +401,7 @@ async def test_sound_mode_edge_cases_and_new_exclusions(hass: HomeAssistant) -> 
     # Individual unavailable EQ band still matches when readable bands match
     hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "unavailable")
     assert adapter.matches_profile(classical) is True
-    hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "-3.5")
+    hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "-3.0")
 
     # Missing sound_mode state returns SOUNDBAR_UNAVAILABLE and matches_profile False
     hass.states.async_remove("select.jbl_bar_1000_sound_mode")

@@ -610,14 +610,14 @@ async def test_transient_unavailable_eq_band_reconciles_and_cancels_on_override(
     )
     assert coordinator._wake_reconcile_handle is None
 
-    # unknown -> stale 0.0 schedules wake reconcile and repairs 125 Hz to -3.5
+    # unknown -> stale 0.0 schedules wake reconcile and repairs 125 Hz to -3.0
     recorder.calls.clear()
     await _emit_state(
         hass, coordinator, "number.jbl_bar_1000_eq_125_hz", "0.0", is_jbl=True
     )
     assert coordinator._wake_reconcile_handle is not None
     await asyncio.sleep(0.1)
-    assert hass.states.get("number.jbl_bar_1000_eq_125_hz").state == "-3.5"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_125_hz").state == "-3.0"  # type: ignore[union-attr]
 
     # Manual override after settle cancels any pending wake reconcile handle
     clock.advance(25.0)
@@ -834,4 +834,49 @@ async def test_reconcile_skips_when_decision_task_active_and_power_off_invalidat
     await task_reconcile
     assert recorder.calls == []
     assert coordinator.active_profile == ActiveProfile.CLASSICAL_ORCHESTRAL
+    await coordinator.async_shutdown()
+
+
+async def test_podcast_playback_triggers_vocal_spoken_and_caches_by_series(
+    hass: HomeAssistant,
+) -> None:
+    """Podcast playback with media_content_type='podcast' classifies & caches series."""
+    coordinator, recorder, ai_calls, _ = await _build_coordinator(
+        hass,
+        ai_responses={"profile_id": "vocal_spoken", "confidence": "high"},
+    )
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {
+            "media_content_type": "podcast",
+            "media_series_title": "Affaires Sensibles",
+            "media_title": "Episode 1",
+        },
+    )
+    await asyncio.sleep(0.06)
+    assert coordinator.mode == DurableMode.MUSIC_ACTIVE
+    assert coordinator.active_profile == ActiveProfile.VOCAL_SPOKEN
+    assert len(ai_calls) == 1
+    assert len(recorder.calls) > 0
+
+    recorder.calls.clear()
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {
+            "media_content_type": "podcast",
+            "media_series_title": "Affaires Sensibles",
+            "media_title": "Episode 2",
+        },
+    )
+    await asyncio.sleep(0.05)
+    assert len(ai_calls) == 1
+    assert coordinator.cache_hits == 1
+    assert recorder.calls == []
+    assert coordinator.last_decision_reason == DecisionReason.CACHE_HIT_NOOP
     await coordinator.async_shutdown()

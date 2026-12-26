@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Sélectionner la barre JBL",
-        "description": "Choisissez l'appareil JBL Bar (série JBL One : Bar 300/500/700/800/1000/1300 MK1 & MK2) géré par SH1FT-W/jbl-bar.",
+        "description": "Choisissez l'appareil JBL Bar (série JBL One : Bar 300/500/700/800/1000/1300/1300X MK1 & MK2) géré par SH1FT-W/jbl-bar.",
         "data": {
           "jbl_device_id": "Appareil JBL Bar"
         }
@@ -48,8 +48,9 @@
   "selector": {
     "hardware_profile": {
       "options": {
-        "subwoofer": "Avec caisson (Bar 500/700/800/1000/1300 MK1 & MK2)",
-        "compact": "Compacte / sans caisson (Bar 300)"
+        "subwoofer": "Caisson 10\" (Bar 500/700/800/1000 MK1 & MK2, Bar 1300 MK1)",
+        "flagship": "Flagship caisson 12\" / double 8\" (Bar 1300 MK2, Bar 1300X)",
+        "compact": "Compacte / sans caisson (Bar 300 MK1 & MK2)"
       }
     }
   },
@@ -68,9 +69,11 @@
         "state": {
           "classical_orchestral": "Classique / Orchestral",
           "jazz_acoustic": "Jazz / Acoustique",
-          "vocal_spoken": "Vocal / Parlé",
-          "rock_pop": "Rock / Pop",
+          "pop_vocal": "Pop / Chanson",
+          "rock_metal": "Rock / Metal",
+          "hip_hop_urban": "Hip-Hop / Urbain",
           "electronic_bass": "Électro / Basses",
+          "vocal_spoken": "Voix parlée / Podcast",
           "neutral": "Neutre",
           "cinema": "Cinéma",
           "unconverged": "Non convergé",

@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant, State
 
 from custom_components.auto_equalizer.cache import ClassificationCache
 from custom_components.auto_equalizer.const import (
+    CACHE_TAXONOMY_VERSION,
     DEFAULT_VIDEO_SOURCES,
     MAX_METADATA_LEN,
     ProfileId,
@@ -17,6 +18,7 @@ from custom_components.auto_equalizer.const import (
 from custom_components.auto_equalizer.trigger import (
     PlayerSnapshot,
     extract_snapshot,
+    is_audio_content_type,
     is_music_eligible,
     is_video_source,
     normalize_track,
@@ -77,6 +79,7 @@ def test_normalize_track_album_artist_and_edition_suffix() -> None:
     assert t1.cache_key is not None
     assert t1.cache_key == t2.cache_key
     assert t1.cache_key.startswith("album:")
+    assert t1.cache_scope == "album"
 
 
 def test_normalize_track_preserves_live_and_mono() -> None:
@@ -115,6 +118,126 @@ def test_normalize_track_compilation_falls_back_to_track_artist() -> None:
         )
     )
     assert t.cache_key == "title:daft punk\x1faround the world"
+    assert t.cache_scope == "track"
+
+
+def test_normalize_track_podcast_series_and_radio_channel_keys() -> None:
+    """Podcasts key by series; radio streams key by channel and preserve context."""
+    pod_state = State(
+        "media_player.spotify",
+        "playing",
+        {
+            "media_content_type": "podcast",
+            "media_series_title": "Affaires Sensibles",
+            "media_title": "Episode 42",
+            "app_name": "Pocket Casts",
+        },
+    )
+    pod_snap = extract_snapshot("media_player.spotify", pod_state)
+    pod_track = normalize_track(pod_snap)
+    assert pod_track.cache_key == "series:affaires sensibles"
+    assert pod_track.cache_scope == "series"
+    assert pod_track.series_title == "Affaires Sensibles"
+    assert pod_track.app_name == "Pocket Casts"
+    assert pod_track.content_type == "podcast"
+
+    pod_album = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.spotify",
+            state="playing",
+            content_type="podcast",
+            album="Lex Fridman Podcast",
+            title="Ep. 400",
+        )
+    )
+    assert pod_album.cache_key == "series:lex fridman podcast"
+    assert pod_album.cache_scope == "series"
+
+    radio_show = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.radio",
+            state="playing",
+            channel="France Inter",
+            title="Le 7/10",
+        )
+    )
+    assert radio_show.cache_key == "channel:france inter\x1fle 7/10"
+    assert radio_show.cache_scope == "track"
+
+    radio_station_only = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.radio",
+            state="playing",
+            channel="TSF Jazz",
+        )
+    )
+    assert radio_station_only.is_empty is False
+    assert radio_station_only.cache_key == "channel:tsf jazz"
+    assert radio_station_only.cache_scope == "track"
+
+    # URL in title does not block known radio station; URL-only channel is opaque
+    radio_with_url_title = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.radio",
+            state="playing",
+            channel="TSF Jazz",
+            title="https://stream.example.com/live.mp3",
+        )
+    )
+    assert radio_with_url_title.is_opaque is False
+    assert radio_with_url_title.title == ""
+    assert radio_with_url_title.cache_key == "channel:tsf jazz"
+
+    opaque_channel = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.radio",
+            state="playing",
+            channel="https://stream.example.com/live.mp3",
+        )
+    )
+    assert opaque_channel.is_opaque is True
+    assert opaque_channel.cache_key is None
+
+    generic_channel = normalize_track(
+        PlayerSnapshot(
+            entity_id="media_player.radio",
+            state="playing",
+            channel="Unknown",
+        )
+    )
+    assert generic_channel.cache_key is None
+
+
+def test_audio_content_type_eligibility_for_podcasts_and_tv() -> None:
+    """Podcasts are eligible on both speakers and TVs; video types stay excluded."""
+    assert is_audio_content_type("music", is_tv=True) is True
+    assert is_audio_content_type("podcast", is_tv=True) is True
+    assert is_audio_content_type("movie", is_tv=True) is False
+    assert is_audio_content_type("channel", is_tv=True) is False
+    assert is_audio_content_type(None, is_tv=True) is False
+
+    for audio_type in (None, "", "music", "podcast", "track", "album", "playlist"):
+        assert is_audio_content_type(audio_type, is_tv=False) is True
+    for video_type in ("movie", "video", "tvshow", "game"):
+        assert is_audio_content_type(video_type, is_tv=False) is False
+
+    pod_snap = PlayerSnapshot(
+        entity_id="media_player.spotify",
+        state="playing",
+        content_type="podcast",
+        series_title="History Daily",
+        title="Ep 1",
+    )
+    assert (
+        is_music_eligible(
+            {"media_player.spotify": pod_snap},
+            ["media_player.spotify"],
+            "AIRPLAY",
+            DEFAULT_VIDEO_SOURCES,
+            [],
+        )
+        is pod_snap
+    )
 
 
 def test_normalize_track_no_artist_not_cacheable() -> None:
@@ -315,10 +438,10 @@ async def test_cache_fifo_dirty_and_corrupt_recovery(hass: HomeAssistant) -> Non
         assert cache.get("k1") == ProfileId.CLASSICAL_ORCHESTRAL
         assert mock_delay.call_count == 2
 
-        cache.set("k3", SemanticProfileId.ROCK_POP)
+        cache.set("k3", SemanticProfileId.ROCK_METAL)
         assert cache.get("k1") is None
         assert cache.get("k2") == ProfileId.JAZZ_ACOUSTIC
-        assert cache.get("k3") == ProfileId.ROCK_POP
+        assert cache.get("k3") == ProfileId.ROCK_METAL
 
         await cache.async_flush()
         mock_save.assert_awaited_once()
@@ -348,20 +471,62 @@ async def test_cache_fifo_dirty_and_corrupt_recovery(hass: HomeAssistant) -> Non
         await cache.async_load()
         assert len(cache) == 0
 
+    # Legacy v1 cache (missing or old taxonomy_version) resets and flushes v2 schema
+    for legacy_payload in (
+        {
+            "entries": {
+                "album:artist\x1flegacy": {
+                    "profile_id": "rock_pop",
+                    "created_at": "2026-12-25T10:00:00+00:00",
+                },
+            }
+        },
+        {
+            "taxonomy_version": 1,
+            "entries": {
+                "album:artist\x1flegacy": {
+                    "profile_id": "rock_pop",
+                    "created_at": "2026-12-25T10:00:00+00:00",
+                },
+            },
+        },
+    ):
+        with (
+            patch.object(
+                cache._store,
+                "async_load",
+                new_callable=AsyncMock,
+                return_value=legacy_payload,
+            ),
+            patch.object(cache._store, "async_delay_save") as mock_reset_save,
+            patch.object(
+                cache._store, "async_save", new_callable=AsyncMock
+            ) as mock_flush_save,
+        ):
+            await cache.async_load()
+            assert len(cache) == 0
+            mock_reset_save.assert_called_once()
+            await cache.async_flush()
+            mock_flush_save.assert_awaited_once_with(
+                {"taxonomy_version": CACHE_TAXONOMY_VERSION, "entries": {}}
+            )
+
     with patch.object(
         cache._store,
         "async_load",
         new_callable=AsyncMock,
         return_value={
+            "taxonomy_version": CACHE_TAXONOMY_VERSION,
             "entries": {
                 "album:artist\x1fvalid": {
-                    "profile_id": "jazz_acoustic",
+                    "profile_id": "hip_hop_urban",
                     "created_at": "2026-12-25T10:00:00+00:00",
                 },
                 "bad_entry": {"profile_id": "unknown", "created_at": "x"},
-            }
+                "stale_removed": {"profile_id": "rock_pop", "created_at": "x"},
+            },
         },
     ):
         await cache.async_load()
         assert len(cache) == 1
-        assert cache.get("album:artist\x1fvalid") == ProfileId.JAZZ_ACOUSTIC
+        assert cache.get("album:artist\x1fvalid") == ProfileId.HIP_HOP_URBAN

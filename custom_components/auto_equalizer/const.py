@@ -61,6 +61,7 @@ LLM_COOLDOWN_BASE_S = 60.0
 LLM_COOLDOWN_MAX_S = 900.0
 
 CACHE_STORAGE_KEY_PREFIX = "auto_equalizer_cache"
+CACHE_TAXONOMY_VERSION = 2
 CACHE_MAX_ENTRIES = 5000
 CACHE_SAVE_DELAY_S = 30.0
 NEGATIVE_CACHE_MAX_ENTRIES = 200
@@ -110,12 +111,17 @@ DEFAULT_VIDEO_SOURCES: tuple[str, ...] = (
     "OPTICAL",
 )
 VIDEO_AUDIO_FORMAT_TOKENS: tuple[str, ...] = ("atmos", "ddp", "dts", "6ch")
+TV_AUDIO_CONTENT_TYPES: frozenset[str] = frozenset({"music", "podcast"})
+SPEAKER_AUDIO_CONTENT_TYPES: frozenset[str] = frozenset(
+    {"music", "podcast", "audiobook", "radio", "track", "album", "playlist"}
+)
 
 
 class HardwareProfile(StrEnum):
-    """Hardware acoustic class selecting subwoofer vs compact EQ curves."""
+    """Hardware acoustic class selecting subwoofer, flagship, or compact EQ curves."""
 
     SUBWOOFER = "subwoofer"
+    FLAGSHIP = "flagship"
     COMPACT = "compact"
 
 
@@ -124,9 +130,11 @@ class SemanticProfileId(StrEnum):
 
     CLASSICAL_ORCHESTRAL = "classical_orchestral"
     JAZZ_ACOUSTIC = "jazz_acoustic"
-    VOCAL_SPOKEN = "vocal_spoken"
-    ROCK_POP = "rock_pop"
+    POP_VOCAL = "pop_vocal"
+    ROCK_METAL = "rock_metal"
+    HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
+    VOCAL_SPOKEN = "vocal_spoken"
     NEUTRAL = "neutral"
     UNKNOWN = "unknown"
 
@@ -136,9 +144,11 @@ class ProfileId(StrEnum):
 
     CLASSICAL_ORCHESTRAL = "classical_orchestral"
     JAZZ_ACOUSTIC = "jazz_acoustic"
-    VOCAL_SPOKEN = "vocal_spoken"
-    ROCK_POP = "rock_pop"
+    POP_VOCAL = "pop_vocal"
+    ROCK_METAL = "rock_metal"
+    HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
+    VOCAL_SPOKEN = "vocal_spoken"
     NEUTRAL = "neutral"
     CINEMA = "cinema"
 
@@ -148,9 +158,11 @@ class ActiveProfile(StrEnum):
 
     CLASSICAL_ORCHESTRAL = "classical_orchestral"
     JAZZ_ACOUSTIC = "jazz_acoustic"
-    VOCAL_SPOKEN = "vocal_spoken"
-    ROCK_POP = "rock_pop"
+    POP_VOCAL = "pop_vocal"
+    ROCK_METAL = "rock_metal"
+    HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
+    VOCAL_SPOKEN = "vocal_spoken"
     NEUTRAL = "neutral"
     CINEMA = "cinema"
     UNCONVERGED = "unconverged"

@@ -99,6 +99,7 @@ async def test_hardware_profile_wiring_and_invalid_fallback(
     from custom_components.auto_equalizer.profiles import (
         COMPACT_PROFILES,
         DEFAULT_PROFILES,
+        FLAGSHIP_PROFILES,
     )
 
     device_id = await setup_jbl_device(hass)
@@ -113,6 +114,20 @@ async def test_hardware_profile_wiring_and_invalid_fallback(
     assert entry_compact.runtime_data.config.hardware_profile == HardwareProfile.COMPACT
     assert entry_compact.runtime_data._profiles is COMPACT_PROFILES
     await hass.config_entries.async_unload(entry_compact.entry_id)
+
+    entry_flagship = make_config_entry(device_id, entry_id="flagship_entry")
+    entry_flagship.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry_flagship,
+        options={**entry_flagship.options, CONF_HARDWARE_PROFILE: "flagship"},
+    )
+    assert await hass.config_entries.async_setup(entry_flagship.entry_id)
+    await hass.async_block_till_done()
+    assert (
+        entry_flagship.runtime_data.config.hardware_profile == HardwareProfile.FLAGSHIP
+    )
+    assert entry_flagship.runtime_data._profiles is FLAGSHIP_PROFILES
+    await hass.config_entries.async_unload(entry_flagship.entry_id)
 
     entry_invalid = make_config_entry(device_id, entry_id="invalid_entry")
     entry_invalid.add_to_hass(hass)

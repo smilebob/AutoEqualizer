@@ -37,27 +37,87 @@ DEFAULT_PROFILES: Mapping[ProfileId, AcousticProfile] = MappingProxyType(
         ProfileId.CLASSICAL_ORCHESTRAL: _make_profile(
             ProfileId.CLASSICAL_ORCHESTRAL,
             smart_mode=False,
-            gains=(-3.5, -1.5, 0.0, 0.5, 1.0, 1.5, 1.0),
+            gains=(-3.0, -1.5, 0.0, 0.5, 0.5, 0.5, 1.5),
         ),
         ProfileId.JAZZ_ACOUSTIC: _make_profile(
             ProfileId.JAZZ_ACOUSTIC,
             smart_mode=False,
-            gains=(-1.5, -0.5, 0.5, 1.0, 1.0, 0.5, 0.0),
+            gains=(-1.0, -0.5, 0.5, 0.5, 0.5, 0.0, 1.0),
         ),
-        ProfileId.VOCAL_SPOKEN: _make_profile(
-            ProfileId.VOCAL_SPOKEN,
+        ProfileId.POP_VOCAL: _make_profile(
+            ProfileId.POP_VOCAL,
             smart_mode=False,
-            gains=(-4.0, -2.0, 0.5, 2.0, 2.0, 0.5, -0.5),
+            gains=(0.0, -0.5, 0.0, 0.5, 1.0, 0.5, 1.0),
         ),
-        ProfileId.ROCK_POP: _make_profile(
-            ProfileId.ROCK_POP,
+        ProfileId.ROCK_METAL: _make_profile(
+            ProfileId.ROCK_METAL,
             smart_mode=False,
-            gains=(-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 1.0),
+            gains=(0.5, -1.0, -0.5, 0.0, 0.5, -0.5, 1.0),
+        ),
+        ProfileId.HIP_HOP_URBAN: _make_profile(
+            ProfileId.HIP_HOP_URBAN,
+            smart_mode=False,
+            gains=(1.0, -1.5, -0.5, 0.5, 1.0, 0.5, 1.5),
         ),
         ProfileId.ELECTRONIC_BASS: _make_profile(
             ProfileId.ELECTRONIC_BASS,
             smart_mode=False,
-            gains=(1.5, -1.5, -0.5, 0.0, 0.5, 1.5, 1.5),
+            gains=(1.5, -1.5, -1.0, -0.5, 0.0, 1.0, 1.5),
+        ),
+        ProfileId.VOCAL_SPOKEN: _make_profile(
+            ProfileId.VOCAL_SPOKEN,
+            smart_mode=False,
+            gains=(-4.0, -2.5, 0.0, 1.5, 2.0, 0.5, -1.0),
+        ),
+        ProfileId.NEUTRAL: _make_profile(
+            ProfileId.NEUTRAL,
+            smart_mode=False,
+            gains=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        ),
+        ProfileId.CINEMA: _make_profile(
+            ProfileId.CINEMA,
+            smart_mode=True,
+            gains=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        ),
+    }
+)
+
+FLAGSHIP_PROFILES: Mapping[ProfileId, AcousticProfile] = MappingProxyType(
+    {
+        ProfileId.CLASSICAL_ORCHESTRAL: _make_profile(
+            ProfileId.CLASSICAL_ORCHESTRAL,
+            smart_mode=False,
+            gains=(-3.5, -1.5, 0.0, 0.5, 0.5, 0.0, 1.0),
+        ),
+        ProfileId.JAZZ_ACOUSTIC: _make_profile(
+            ProfileId.JAZZ_ACOUSTIC,
+            smart_mode=False,
+            gains=(-1.5, -0.5, 0.5, 0.5, 0.5, 0.0, 0.5),
+        ),
+        ProfileId.POP_VOCAL: _make_profile(
+            ProfileId.POP_VOCAL,
+            smart_mode=False,
+            gains=(-0.5, -1.0, 0.0, 0.5, 1.0, 0.0, 1.0),
+        ),
+        ProfileId.ROCK_METAL: _make_profile(
+            ProfileId.ROCK_METAL,
+            smart_mode=False,
+            gains=(0.0, -1.0, -0.5, 0.0, 0.5, -0.5, 0.5),
+        ),
+        ProfileId.HIP_HOP_URBAN: _make_profile(
+            ProfileId.HIP_HOP_URBAN,
+            smart_mode=False,
+            gains=(0.5, -1.5, -0.5, 0.5, 1.0, 0.5, 1.0),
+        ),
+        ProfileId.ELECTRONIC_BASS: _make_profile(
+            ProfileId.ELECTRONIC_BASS,
+            smart_mode=False,
+            gains=(1.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0),
+        ),
+        ProfileId.VOCAL_SPOKEN: _make_profile(
+            ProfileId.VOCAL_SPOKEN,
+            smart_mode=False,
+            gains=(-4.5, -2.5, 0.0, 1.5, 2.0, 0.0, -1.0),
         ),
         ProfileId.NEUTRAL: _make_profile(
             ProfileId.NEUTRAL,
@@ -77,27 +137,37 @@ COMPACT_PROFILES: Mapping[ProfileId, AcousticProfile] = MappingProxyType(
         ProfileId.CLASSICAL_ORCHESTRAL: _make_profile(
             ProfileId.CLASSICAL_ORCHESTRAL,
             smart_mode=False,
-            gains=(-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 1.0),
+            gains=(-1.5, -1.0, 0.0, 0.5, 0.5, 0.5, 1.5),
         ),
         ProfileId.JAZZ_ACOUSTIC: _make_profile(
             ProfileId.JAZZ_ACOUSTIC,
             smart_mode=False,
-            gains=(-0.5, 0.0, 0.5, 1.0, 1.0, 0.5, 0.0),
+            gains=(0.0, -0.5, 0.5, 0.5, 0.5, 0.0, 1.0),
         ),
-        ProfileId.VOCAL_SPOKEN: _make_profile(
-            ProfileId.VOCAL_SPOKEN,
+        ProfileId.POP_VOCAL: _make_profile(
+            ProfileId.POP_VOCAL,
             smart_mode=False,
-            gains=(-1.5, -0.5, 0.5, 2.0, 2.0, 0.5, -0.5),
+            gains=(0.5, -1.0, 0.0, 0.5, 1.0, 0.5, 1.0),
         ),
-        ProfileId.ROCK_POP: _make_profile(
-            ProfileId.ROCK_POP,
+        ProfileId.ROCK_METAL: _make_profile(
+            ProfileId.ROCK_METAL,
             smart_mode=False,
-            gains=(0.0, 0.0, 0.0, 0.5, 1.0, 1.5, 1.0),
+            gains=(1.0, -1.0, -0.5, 0.0, 0.5, -0.5, 1.0),
+        ),
+        ProfileId.HIP_HOP_URBAN: _make_profile(
+            ProfileId.HIP_HOP_URBAN,
+            smart_mode=False,
+            gains=(1.5, -1.5, -0.5, 0.5, 1.0, 0.5, 1.5),
         ),
         ProfileId.ELECTRONIC_BASS: _make_profile(
             ProfileId.ELECTRONIC_BASS,
             smart_mode=False,
-            gains=(2.0, -0.5, -0.5, 0.0, 0.5, 1.5, 1.5),
+            gains=(1.5, -1.5, -1.0, -0.5, 0.0, 1.0, 1.5),
+        ),
+        ProfileId.VOCAL_SPOKEN: _make_profile(
+            ProfileId.VOCAL_SPOKEN,
+            smart_mode=False,
+            gains=(-2.5, -1.5, 0.0, 1.5, 2.0, 0.5, -1.0),
         ),
         ProfileId.NEUTRAL: _make_profile(
             ProfileId.NEUTRAL,
@@ -119,4 +189,6 @@ def get_profiles(
     """Return the immutable profile map for the selected hardware class."""
     if hardware_profile == HardwareProfile.COMPACT:
         return COMPACT_PROFILES
+    if hardware_profile == HardwareProfile.FLAGSHIP:
+        return FLAGSHIP_PROFILES
     return DEFAULT_PROFILES

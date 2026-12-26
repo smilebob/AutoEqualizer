@@ -16,6 +16,7 @@ from .const import (
     CACHE_MAX_ENTRIES,
     CACHE_SAVE_DELAY_S,
     CACHE_STORAGE_KEY_PREFIX,
+    CACHE_TAXONOMY_VERSION,
     STORAGE_VERSION,
     ProfileId,
     SemanticProfileId,
@@ -79,6 +80,16 @@ class ClassificationCache:
             _LOGGER.warning("Resetting AutoEqualizer cache with invalid schema")
             self._entries = OrderedDict()
             self._dirty = False
+            return
+
+        if data.get("taxonomy_version") != CACHE_TAXONOMY_VERSION:
+            _LOGGER.info(
+                "Resetting AutoEqualizer classification cache for taxonomy v%s",
+                CACHE_TAXONOMY_VERSION,
+            )
+            self._entries = OrderedDict()
+            self._dirty = True
+            self._store.async_delay_save(self._serialize, self._save_delay_s)
             return
 
         loaded: OrderedDict[str, dict[str, str]] = OrderedDict()
@@ -150,4 +161,7 @@ class ClassificationCache:
     def _serialize(self) -> dict[str, Any]:
         """Return a JSON-serializable snapshot of cache entries."""
         self._dirty = False
-        return {"entries": {k: dict(v) for k, v in self._entries.items()}}
+        return {
+            "taxonomy_version": CACHE_TAXONOMY_VERSION,
+            "entries": {k: dict(v) for k, v in self._entries.items()},
+        }
