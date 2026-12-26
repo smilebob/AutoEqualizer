@@ -1,3 +1,5 @@
+<img src="custom_components/auto_equalizer/brand/icon.png" alt="AutoEqualizer" width="96" />
+
 # AutoEqualizer
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
