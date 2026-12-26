@@ -1,44 +1,70 @@
 # AutoEqualizer
 
-Intégration personnalisée Home Assistant (HACS) pour adapter automatiquement les réglages audio d'une barre de son **JBL Bar 1000 MK1** (pilotée via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) en fonction de la musique en cours de lecture.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-## Prérequis
+Home Assistant custom integration (HACS) that automatically adapts the audio settings of a **JBL Bar 1000 MK1** soundbar (controlled locally via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) based on the music currently playing.
+
+AutoEqualizer observes configured `media_player` sources, classifies tracks through Home Assistant's native [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) action into a closed catalog of 5 music profiles (plus `neutral` and a fixed `cinema` profile), caches results persistently in `.storage`, writes only the minimal EQ differential to the soundbar, yields to manual overrides, and restores `cinema` when video/TV playback starts.
+
+## Prerequisites
 
 - Home Assistant `>= 2025.8.0`
-- Intégration [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) configurée pour la JBL Bar 1000 MK1
-- Une intégration fournisseur exposant une entité `ai_task` (Ollama local, OpenAI, Anthropic, Google Generative AI, OpenRouter, etc.)
-- *(Recommandé pour AirPlay / Chromecast / Spotify Connect)* : activez le capteur `sensor.*_play_medium` dans l'intégration `SH1FT-W/jbl-bar` (désactivé par défaut). Lorsqu'il est activé, AutoEqualizer l'utilise en priorité sur `sensor.*_source` pour distinguer les flux réseau audio d'une entrée `TV`/`HDMI`.
+- [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) configured for your JBL Bar 1000 MK1
+- An AI provider integration exposing an `ai_task` entity (Ollama local, OpenAI, Google Generative AI, Anthropic, OpenRouter, etc.)
+- *(Recommended for AirPlay / Chromecast / Spotify Connect)*: enable the `sensor.*_play_medium` entity in `SH1FT-W/jbl-bar` (disabled by default). When enabled, AutoEqualizer prefers it over `sensor.*_source` to distinguish network audio streams from `TV`/`HDMI` inputs.
 
 ## Installation via HACS
 
-1. Dans HACS, ajoutez `https://github.com/smilebob/AutoEqualizer` comme dépôt personnalisé (catégorie **Integration**).
-2. Installez **AutoEqualizer** et redémarrez Home Assistant.
-3. Rendez-vous dans **Paramètres → Appareils et services → Ajouter une intégration → AutoEqualizer**.
+1. In HACS, open the menu `⋮` → **Custom repositories** and add `https://github.com/smilebob/AutoEqualizer` (category: **Integration**).
+2. Install **AutoEqualizer** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → AutoEqualizer**.
 
-## Configuration et démarrage en mode simulation (`dry_run`)
+## Configuration & Dry-Run Rollout
 
-1. Sélectionnez votre appareil JBL Bar 1000 MK1 (les 7 bandes EQ et `smart_mode` sont découverts dynamiquement via le registre d'entités HA).
-2. Choisissez les lecteurs `media_player` sources à surveiller et l'entité `ai_task` à utiliser.
-3. À la première installation, **`switch.auto_equalizer_dry_run` est activé par défaut** (`on`) : aucune écriture n'est envoyée à la barre tant que vous n'avez pas vérifié les décisions dans `sensor.auto_equalizer_mode` et les journaux.
-4. Passez `switch.auto_equalizer_dry_run` sur `off` lorsque les profils simulés correspondent à vos écoutes.
+AutoEqualizer does not store any API key directly. Configure your API key (or local Ollama URL) in Home Assistant's native provider integration, create an **AI Task** sub-entry (`ai_task.<name>`), and select it during setup.
 
-## Entités exposées
+1. Select your JBL Bar 1000 MK1 device (the 7 EQ bands, `smart_mode`, `power`, `source`, `audio_format`, and optional `play_medium` are discovered dynamically from the entity registry).
+2. Choose the source `media_player` entities to monitor (in priority order) and your `ai_task` entity.
+3. On fresh installation, **`switch.auto_equalizer_dry_run` defaults to `on`**: no commands are sent to the soundbar while you verify decisions in `sensor.auto_equalizer_mode` and the logs.
+4. To inspect the exact band-by-band diff during `dry_run`, enable `INFO` logging for `custom_components.auto_equalizer` (e.g. via **Developer Tools → Actions → `logger.set_level`**):
+   ```yaml
+   custom_components.auto_equalizer: info
+   ```
+5. Switch `dry_run` to `off` once the simulated profiles match your listening preferences.
 
-- `switch.auto_equalizer_enabled` : interrupteur maître (désactiver laisse la barre intacte)
-- `switch.auto_equalizer_dry_run` : simulation journalisée sans écriture matérielle (`CONFIG`)
-- `sensor.auto_equalizer_active_profile` : profil actif (`classical_orchestral`, `jazz_acoustic`, `vocal_spoken`, `rock_pop`, `electronic_bass`, `neutral`, `cinema`, `unconverged`, `none`)
-- `sensor.auto_equalizer_mode` : mode FSM durable (`idle`, `music_active`, `movie_passive`, `manual_override`) avec attributs diagnostiques non enregistrés dans Recorder
-- `button.auto_equalizer_reset_override` : réarme après retouche manuelle et réévalue immédiatement si de la musique joue
-- `button.auto_equalizer_invalidate_cache` : invalide l'entrée de cache de la piste/album courant
+Home Assistant UI translations are included in **English** and **French**.
 
-## Dépannage
+## Acoustic Profiles
 
-- **`missing_eq_bands` / `missing_smart_mode`** : vérifiez que `SH1FT-W/jbl-bar` expose bien les 7 bandes `number.*_eq_{hz}` et `switch.*_smart_mode` activées dans le registre d'entités.
-- **Bloqué en `movie_passive` pendant une écoute AirPlay / Chromecast / Spotify** : si `sensor.*_source` reste sur `tv`/`hdmi`, activez `sensor.*_play_medium` sur l'appareil JBL dans Home Assistant (Paramètres → Appareils et services → JBL Bar → entité désactivée *Play Medium*), puis rechargez AutoEqualizer.
-- **`api_error_noop`** : l'entité `ai_task` est injoignable ou a expiré ; les albums déjà en cache continuent d'être appliqués.
-- **`manual_override_active`** : une retouche manuelle a été détectée après stabilisation (`22 s`). Appuyez sur `button.auto_equalizer_reset_override` ou attendez la fin de session (`300 s`).
+The LLM never generates raw dB values; it classifies into a closed set of profiles mapped locally to bounded 7-band EQ curves (`-12..+12 dB`, step `0.5 dB`, positive gain capped at `+3.0 dB`):
 
-## Développement et tests
+| Profile | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `classical_orchestral` | `False` | `-3.5` | `-1.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
+| `jazz_acoustic` | `False` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+1.0` | `+0.5` | `0.0` |
+| `vocal_spoken` | `False` | `-4.0` | `-2.0` | `+0.5` | `+2.0` | `+2.0` | `+0.5` | `-0.5` |
+| `rock_pop` | `False` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` |
+| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-0.5` | `0.0` | `+0.5` | `+1.5` | `+1.5` |
+| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| `cinema` *(fixed)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+
+## Exposed Entities
+
+- `switch.autoequalizer_enabled` — Master switch (disabling leaves the soundbar untouched).
+- `switch.autoequalizer_dry_run` — Logged simulation mode with no hardware writes (`CONFIG`).
+- `sensor.autoequalizer_active_profile` — Active profile (`classical_orchestral`, `jazz_acoustic`, `vocal_spoken`, `rock_pop`, `electronic_bass`, `neutral`, `cinema`, `unconverged`, `none`).
+- `sensor.autoequalizer_mode` — Durable FSM mode (`idle`, `music_active`, `movie_passive`, `manual_override`) with unrecorded diagnostic attributes (`last_decision_reason`, `last_source`, `last_latency_ms`, `cache_hits`, `last_error`).
+- `button.autoequalizer_reset_manual_override` — Clears manual override and re-evaluates immediately if music is playing.
+- `button.autoequalizer_invalidate_current_cache_entry` — Removes the current track/album from cache and re-evaluates if active.
+
+## Troubleshooting
+
+- **`missing_eq_bands` / `missing_smart_mode`**: ensure `SH1FT-W/jbl-bar` exposes all 7 enabled `number.*_eq_{hz}` bands and `switch.*_smart_mode` in the entity registry.
+- **Stuck in `movie_passive` during AirPlay / Chromecast / Spotify**: if `sensor.*_source` stays on `tv`/`hdmi`, enable `sensor.*_play_medium` on the JBL Bar device (**Settings → Devices & services → JBL Bar → disabled entity *Play Medium***), then reload AutoEqualizer. For music played through a TV/HDMI box, add that `media_player` to **Options → Players allowed to play music on video sources**.
+- **`api_error_noop`**: the configured `ai_task` entity is unreachable or timed out; cached albums continue to apply normally.
+- **`manual_override_active`**: a manual adjustment was detected after the `22 s` settle window. Press the reset override button or wait for the `300 s` idle session timeout.
+
+## Development & Testing
 
 ```bash
 uv venv --python 3.13 .venv
@@ -47,3 +73,7 @@ uv pip install --python .venv/bin/python pytest-homeassistant-custom-component p
 .venv/bin/mypy custom_components/auto_equalizer
 .venv/bin/pytest --cov=custom_components/auto_equalizer --cov-report=term-missing --cov-fail-under=80
 ```
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.
