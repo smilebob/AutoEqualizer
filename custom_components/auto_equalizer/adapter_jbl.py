@@ -17,6 +17,7 @@ from .const import (
     EQ_BANDS,
     EQ_STEP_DB,
     EXCLUDED_ENTITY_KEYS,
+    SOUND_MODE_MUSIC,
     WRITE_SPACING_S,
     DecisionReason,
 )
@@ -32,7 +33,8 @@ class JblCapabilities:
 
     device_id: str
     eq_bands: Mapping[int, str]
-    smart_mode: str | None
+    smart_mode: str | None = None
+    sound_mode: str | None = None
     power: str | None = None
     source: str | None = None
     play_medium: str | None = None
@@ -41,18 +43,13 @@ class JblCapabilities:
 
     @property
     def missing_eq_bands(self) -> bool:
-        """Return True if fewer than all 7 EQ bands were discovered."""
-        return len(self.eq_bands) != len(EQ_BANDS)
-
-    @property
-    def missing_smart_mode(self) -> bool:
-        """Return True if smart_mode switch was not discovered."""
-        return self.smart_mode is None
+        """Return True if no EQ bands were discovered."""
+        return len(self.eq_bands) == 0
 
     @property
     def is_valid(self) -> bool:
-        """Return True if all required entities are present."""
-        return not self.missing_eq_bands and not self.missing_smart_mode
+        """Return True if at least one EQ band is present (smart_mode is optional)."""
+        return not self.missing_eq_bands
 
     @property
     def watched_entity_ids(self) -> tuple[str, ...]:
@@ -60,6 +57,7 @@ class JblCapabilities:
         ids: list[str] = [self.eq_bands[hz] for hz in EQ_BANDS if hz in self.eq_bands]
         for entity_id in (
             self.smart_mode,
+            self.sound_mode,
             self.power,
             self.source,
             self.play_medium,
@@ -76,16 +74,26 @@ class ProfileDiff:
 
     smart_mode: bool | None
     eq_updates: tuple[tuple[int, str, float], ...]
+    sound_mode_option: str | None = None
 
     @property
     def is_empty(self) -> bool:
         """Return True if no service call is needed."""
-        return self.smart_mode is None and not self.eq_updates
+        return (
+            self.smart_mode is None
+            and self.sound_mode_option is None
+            and not self.eq_updates
+        )
 
     @property
     def count(self) -> int:
         """Total number of service calls required."""
-        return (1 if self.smart_mode is not None else 0) + len(self.eq_updates)
+        mode_count = (
+            1
+            if (self.sound_mode_option is not None or self.smart_mode is not None)
+            else 0
+        )
+        return mode_count + len(self.eq_updates)
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +134,7 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
 
     eq_bands: dict[int, str] = {}
     smart_mode: str | None = None
+    sound_mode: str | None = None
     power: str | None = None
     source: str | None = None
     play_medium: str | None = None
@@ -148,6 +157,10 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
             uid.endswith("_smart_mode") or tkey == "smart_mode"
         ):
             smart_mode = entry.entity_id
+        elif domain == "select" and (
+            uid.endswith("_sound_mode") or tkey == "sound_mode"
+        ):
+            sound_mode = entry.entity_id
         elif domain == "switch" and (uid.endswith("_power") or tkey == "power"):
             power = entry.entity_id
         elif domain == "sensor" and (uid.endswith("_source") or tkey == "source"):
@@ -167,6 +180,7 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
         device_id=device_id,
         eq_bands=MappingProxyType(eq_bands),
         smart_mode=smart_mode,
+        sound_mode=sound_mode,
         power=power,
         source=source,
         play_medium=play_medium,
@@ -254,6 +268,23 @@ class JblSoundbarAdapter:
             return False
         return None
 
+    def read_sound_mode(self) -> tuple[str | None, tuple[str, ...]]:
+        """Return (current_option_lower, raw_options) for sound_mode."""
+        if self._caps.sound_mode is None:
+            return None, ()
+        state = self._hass.states.get(self._caps.sound_mode)
+        if state is None:
+            return None, ()
+        raw_opts = state.attributes.get("options")
+        options = (
+            tuple(str(opt) for opt in raw_opts)
+            if isinstance(raw_opts, (list, tuple))
+            else ()
+        )
+        val = state.state.strip().casefold()
+        current = None if (not val or val in _UNAVAILABLE_STATES) else val
+        return current, options
+
     def read_eq_band(self, hz: int) -> float | None:
         """Return current EQ band gain in dB or None if unknown/unavailable."""
         entity_id = self._caps.eq_bands.get(hz)
@@ -271,28 +302,70 @@ class JblSoundbarAdapter:
         diff = self.compute_diff(profile)
         return diff is not None and diff.is_empty
 
-    def compute_diff(self, target: AcousticProfile) -> ProfileDiff | None:
-        """Compute minimal diff against current HA state, or None if unavailable."""
+    def _compute_mode_diff(
+        self, target: AcousticProfile
+    ) -> tuple[bool | None, str | None] | None:
+        """Compute (smart_mode_update, sound_mode_option) or None if unavailable."""
+        if self._caps.sound_mode is not None and target.smart_mode is False:
+            current_opt, raw_options = self.read_sound_mode()
+            if current_opt is None:
+                return None
+            music_opt = next(
+                (
+                    opt
+                    for opt in raw_options
+                    if opt.strip().casefold() == SOUND_MODE_MUSIC
+                ),
+                None,
+            )
+            if music_opt is not None:
+                if current_opt != SOUND_MODE_MUSIC:
+                    return None, music_opt
+                if self._caps.smart_mode is not None:
+                    current_smart = self.read_smart_mode()
+                    if current_smart is None:
+                        return None
+                    if current_smart:
+                        return None, music_opt
+                return None, None
+
+        if self._caps.smart_mode is None:
+            return None, None
         current_smart = self.read_smart_mode()
         if current_smart is None:
             return None
-        smart_update: bool | None = (
-            target.smart_mode if current_smart != target.smart_mode else None
-        )
+        smart_update = target.smart_mode if current_smart != target.smart_mode else None
+        return smart_update, None
+
+    def compute_diff(self, target: AcousticProfile) -> ProfileDiff | None:
+        """Compute minimal diff against current HA state, or None if unavailable."""
+        mode_diff = self._compute_mode_diff(target)
+        if mode_diff is None:
+            return None
+        smart_update, sound_mode_option = mode_diff
 
         eq_updates: list[tuple[int, str, float]] = []
+        readable_bands = 0
         for hz in EQ_BANDS:
             entity_id = self._caps.eq_bands.get(hz)
             if entity_id is None:
-                return None
+                continue
             current_db = self.read_eq_band(hz)
             if current_db is None:
-                return None
+                continue
+            readable_bands += 1
             target_db = target.bands_db[hz]
             if abs(target_db - current_db) >= EQ_STEP_DB:
                 eq_updates.append((hz, entity_id, target_db))
 
-        return ProfileDiff(smart_mode=smart_update, eq_updates=tuple(eq_updates))
+        if readable_bands == 0:
+            return None
+
+        return ProfileDiff(
+            smart_mode=smart_update,
+            eq_updates=tuple(eq_updates),
+            sound_mode_option=sound_mode_option,
+        )
 
     async def async_apply_profile(
         self,
@@ -324,9 +397,11 @@ class JblSoundbarAdapter:
 
             if dry_run:
                 _LOGGER.info(
-                    "Dry-run: would apply %s (%s updates: smart_mode=%s, eq=%s)",
+                    "Dry-run: would apply %s (%s updates: sound_mode=%s, "
+                    "smart_mode=%s, eq=%s)",
                     target.profile_id.value,
                     diff.count,
+                    diff.sound_mode_option,
                     diff.smart_mode,
                     [(hz, val) for hz, _, val in diff.eq_updates],
                 )
@@ -342,9 +417,20 @@ class JblSoundbarAdapter:
         is_cancelled: Callable[[], bool] | None,
         on_write: Callable[[], None] | None,
     ) -> ApplyResult:
-        """Execute smart_mode first, then ascending EQ bands with inter-call spacing."""
+        """Execute sound_mode/smart_mode first, then ascending EQ bands."""
         operations: list[tuple[str, str, dict[str, object]]] = []
-        if diff.smart_mode is not None and self._caps.smart_mode is not None:
+        if diff.sound_mode_option is not None and self._caps.sound_mode is not None:
+            operations.append(
+                (
+                    "select",
+                    "select_option",
+                    {
+                        "entity_id": self._caps.sound_mode,
+                        "option": diff.sound_mode_option,
+                    },
+                )
+            )
+        elif diff.smart_mode is not None and self._caps.smart_mode is not None:
             service = "turn_on" if diff.smart_mode else "turn_off"
             operations.append(("switch", service, {"entity_id": self._caps.smart_mode}))
         for _hz, entity_id, value in diff.eq_updates:

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Sélectionner la barre JBL",
-        "description": "Choisissez l'appareil JBL Bar 1000 MK1 géré par SH1FT-W/jbl-bar.",
+        "description": "Choisissez l'appareil JBL Bar (série JBL One : Bar 300/500/700/800/1000/1300 MK1 & MK2) géré par SH1FT-W/jbl-bar.",
         "data": {
           "jbl_device_id": "Appareil JBL Bar"
         }
@@ -13,13 +13,13 @@
         "description": "Sélectionnez les lecteurs media_player à surveiller (par ordre de priorité) et l'entité ai_task utilisée pour la classification.",
         "data": {
           "source_media_players": "Lecteurs media_player sources",
-          "ai_task_entity_id": "Entité AI Task"
+          "ai_task_entity_id": "Entité AI Task",
+          "hardware_profile": "Profil matériel de la barre de son"
         }
       }
     },
     "error": {
-      "missing_eq_bands": "L'appareil JBL sélectionné n'expose pas les 7 bandes d'égalisation requises.",
-      "missing_smart_mode": "L'appareil JBL sélectionné n'expose pas le switch smart_mode requis.",
+      "missing_eq_bands": "L'appareil JBL sélectionné n'expose aucune bande d'égalisation.",
       "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source."
     },
     "abort": {
@@ -36,12 +36,21 @@
           "debounce_miss_s": "Temporisation cache miss (secondes)",
           "restore_cinema": "Restaurer le profil cinéma sur source vidéo/TV",
           "video_sources": "Sources vidéo/TV",
-          "allow_music_on_video_sources": "Lecteurs autorisés à jouer de la musique sur source vidéo"
+          "allow_music_on_video_sources": "Lecteurs autorisés à jouer de la musique sur source vidéo",
+          "hardware_profile": "Profil matériel de la barre de son"
         }
       }
     },
     "error": {
       "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source."
+    }
+  },
+  "selector": {
+    "hardware_profile": {
+      "options": {
+        "subwoofer": "Avec caisson (Bar 500/700/800/1000/1300 MK1 & MK2)",
+        "compact": "Compacte / sans caisson (Bar 300)"
+      }
     }
   },
   "entity": {

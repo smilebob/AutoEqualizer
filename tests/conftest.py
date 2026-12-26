@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -49,6 +50,7 @@ async def setup_jbl_device(
     entity_id_overrides: dict[str, str] | None = None,
     state_overrides: dict[str, str] | None = None,
     device_name: str = "JBL Bar 1000",
+    device_model: str = "Bar 1000 MK1",
 ) -> str:
     """Populate device_registry, entity_registry, and states from JBL fixture."""
     jbl_entry = MockConfigEntry(domain="jbl_bar", title=device_name, data={})
@@ -61,7 +63,7 @@ async def setup_jbl_device(
         config_entry_id=jbl_entry.entry_id,
         identifiers={("jbl_bar", "test_serial_1000")},
         manufacturer="JBL",
-        model="Bar 1000 MK1",
+        model=device_model,
         name=device_name,
     )
 
@@ -116,10 +118,13 @@ class ServiceRecorder:
         self._call_count = 0
 
     def register(self) -> None:
-        """Register switch.turn_on, switch.turn_off, and number.set_value."""
+        """Register switch, number, and select service mocks."""
         self.hass.services.async_register("switch", "turn_on", self._handle_switch_on)
         self.hass.services.async_register("switch", "turn_off", self._handle_switch_off)
         self.hass.services.async_register("number", "set_value", self._handle_number)
+        self.hass.services.async_register(
+            "select", "select_option", self._handle_select
+        )
 
     def _maybe_fail(self) -> None:
         self._call_count += 1
@@ -141,6 +146,29 @@ class ServiceRecorder:
         self.calls.append(("number", "set_value", dict(call.data)))
         self._maybe_fail()
         self.hass.states.async_set(call.data["entity_id"], str(call.data["value"]))
+
+    async def _handle_select(self, call: ServiceCall) -> None:
+        self.calls.append(("select", "select_option", dict(call.data)))
+        self._maybe_fail()
+        entity_id = call.data["entity_id"]
+        option = call.data["option"]
+        old = self.hass.states.get(entity_id)
+        attrs = dict(old.attributes) if old is not None else {}
+        options = attrs.get("options")
+        if not isinstance(options, (list, tuple)) or option not in options:
+            raise ServiceValidationError(
+                f"Option {option} is not valid for {entity_id}"
+            )
+        self.hass.states.async_set(entity_id, option, attrs)
+        if (
+            entity_id.endswith("_sound_mode")
+            and str(option).strip().casefold() == "music"
+        ):
+            sm_id = entity_id.replace("select.", "switch.", 1).replace(
+                "_sound_mode", "_smart_mode"
+            )
+            if self.hass.states.get(sm_id) is not None:
+                self.hass.states.async_set(sm_id, "off")
 
 
 def register_ai_task_mock(

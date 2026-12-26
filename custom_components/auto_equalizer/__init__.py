@@ -15,6 +15,7 @@ from .const import (
     CONF_AI_TASK_ENTITY_ID,
     CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES,
     CONF_DEBOUNCE_MISS_S,
+    CONF_HARDWARE_PROFILE,
     CONF_JBL_DEVICE_ID,
     CONF_RESTORE_CINEMA,
     CONF_SOURCE_MEDIA_PLAYERS,
@@ -22,6 +23,7 @@ from .const import (
     DEFAULT_DEBOUNCE_MISS_S,
     DEFAULT_VIDEO_SOURCES,
     DOMAIN,
+    HardwareProfile,
 )
 from .coordinator import AutoEqualizerCoordinator, CoordinatorConfig
 
@@ -46,12 +48,16 @@ async def async_setup_entry(
     capabilities = discover_jbl_capabilities(hass, device_id)
     if not capabilities.is_valid:
         raise ConfigEntryNotReady(
-            f"JBL device {device_id} missing required entities "
-            f"(eq_bands={len(capabilities.eq_bands)}, "
-            f"smart_mode={capabilities.smart_mode})"
+            f"JBL device {device_id} missing required EQ band entities "
+            f"(eq_bands={len(capabilities.eq_bands)})"
         )
 
     options = entry.options
+    raw_hw = options.get(CONF_HARDWARE_PROFILE, HardwareProfile.SUBWOOFER.value)
+    try:
+        hardware_profile = HardwareProfile(raw_hw)
+    except ValueError:
+        hardware_profile = HardwareProfile.SUBWOOFER
     source_players = tuple(options.get(CONF_SOURCE_MEDIA_PLAYERS, ()))
     config = CoordinatorConfig(
         source_media_players=source_players,
@@ -63,6 +69,7 @@ async def async_setup_entry(
             options.get(CONF_DEBOUNCE_MISS_S, DEFAULT_DEBOUNCE_MISS_S)
         ),
         restore_cinema=bool(options.get(CONF_RESTORE_CINEMA, True)),
+        hardware_profile=hardware_profile,
     )
 
     ai_task_entity_id: str | None = options.get(CONF_AI_TASK_ENTITY_ID)

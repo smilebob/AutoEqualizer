@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Select JBL Bar device",
-        "description": "Choose the JBL Bar 1000 MK1 device managed by SH1FT-W/jbl-bar.",
+        "description": "Choose the JBL Bar (JBL One series: Bar 300/500/700/800/1000/1300 MK1 & MK2) device managed by SH1FT-W/jbl-bar.",
         "data": {
           "jbl_device_id": "JBL Bar device"
         }
@@ -13,13 +13,13 @@
         "description": "Choose the media_player sources to monitor (in priority order) and the ai_task entity used for music classification.",
         "data": {
           "source_media_players": "Source media players",
-          "ai_task_entity_id": "AI Task entity"
+          "ai_task_entity_id": "AI Task entity",
+          "hardware_profile": "Soundbar hardware profile"
         }
       }
     },
     "error": {
-      "missing_eq_bands": "The selected JBL device does not expose all 7 EQ band entities.",
-      "missing_smart_mode": "The selected JBL device does not expose the smart_mode switch entity.",
+      "missing_eq_bands": "The selected JBL device does not expose any EQ band entities.",
       "no_media_player_selected": "Select at least one media_player source."
     },
     "abort": {
@@ -36,12 +36,21 @@
           "debounce_miss_s": "Cache miss debounce (seconds)",
           "restore_cinema": "Restore cinema profile on video/TV source",
           "video_sources": "Video/TV sources",
-          "allow_music_on_video_sources": "Players allowed to play music on video sources"
+          "allow_music_on_video_sources": "Players allowed to play music on video sources",
+          "hardware_profile": "Soundbar hardware profile"
         }
       }
     },
     "error": {
       "no_media_player_selected": "Select at least one media_player source."
+    }
+  },
+  "selector": {
+    "hardware_profile": {
+      "options": {
+        "subwoofer": "With subwoofer (Bar 500/700/800/1000/1300 MK1 & MK2)",
+        "compact": "Compact / no subwoofer (Bar 300)"
+      }
     }
   },
   "entity": {

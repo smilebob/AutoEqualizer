@@ -52,7 +52,7 @@ STRUCTURE_SCHEMA: dict[str, Any] = {
 }
 
 _PROMPT_INSTRUCTIONS = """Classify the music track into exactly one acoustic profile \
-for a JBL Bar 1000 soundbar.
+for a JBL Bar (JBL One series) soundbar.
 Available profiles:
 - classical_orchestral: symphony, concerto, chamber, opera, film score orchestral
 - jazz_acoustic: jazz, acoustic, blues, folk, bossa nova, unplugged

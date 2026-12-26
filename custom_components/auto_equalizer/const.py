@@ -16,12 +16,14 @@ CONF_DEBOUNCE_MISS_S = "debounce_miss_s"
 CONF_RESTORE_CINEMA = "restore_cinema"
 CONF_VIDEO_SOURCES = "video_sources"
 CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES = "allow_music_on_video_sources"
+CONF_HARDWARE_PROFILE = "hardware_profile"
 
-# SH1FT-W/jbl-bar contract (commit fe6dca263549)
+# SH1FT-W/jbl-bar contract (Bar 300/500/700/800/1000/1300 MK1 & MK2)
 EQ_BANDS: tuple[int, ...] = (125, 250, 500, 1000, 2000, 4000, 8000)
 EQ_MIN_DB = -12.0
 EQ_MAX_DB = 12.0
 EQ_STEP_DB = 0.5
+SOUND_MODE_MUSIC = "music"
 EXCLUDED_ENTITY_KEYS: frozenset[str] = frozenset(
     {
         "audio_sync",
@@ -31,6 +33,12 @@ EXCLUDED_ENTITY_KEYS: frozenset[str] = frozenset(
         "pure_voice",
         "rear_volume",
         "eq_preset",
+        "volume",
+        "feedback_tone",
+        "deep_sleep",
+        "sleep_timer",
+        "broadcast",
+        "atmos_level",
     }
 )
 
@@ -102,6 +110,13 @@ DEFAULT_VIDEO_SOURCES: tuple[str, ...] = (
     "OPTICAL",
 )
 VIDEO_AUDIO_FORMAT_TOKENS: tuple[str, ...] = ("atmos", "ddp", "dts", "6ch")
+
+
+class HardwareProfile(StrEnum):
+    """Hardware acoustic class selecting subwoofer vs compact EQ curves."""
+
+    SUBWOOFER = "subwoofer"
+    COMPACT = "compact"
 
 
 class SemanticProfileId(StrEnum):

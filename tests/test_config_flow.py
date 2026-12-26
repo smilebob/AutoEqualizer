@@ -10,11 +10,13 @@ from custom_components.auto_equalizer.const import (
     CONF_AI_TASK_ENTITY_ID,
     CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES,
     CONF_DEBOUNCE_MISS_S,
+    CONF_HARDWARE_PROFILE,
     CONF_JBL_DEVICE_ID,
     CONF_RESTORE_CINEMA,
     CONF_SOURCE_MEDIA_PLAYERS,
     CONF_VIDEO_SOURCES,
     DOMAIN,
+    HardwareProfile,
 )
 
 from .conftest import make_config_entry, setup_jbl_device
@@ -50,11 +52,9 @@ async def test_config_flow_full_success_and_prefill(hass: HomeAssistant) -> None
 
 
 async def test_config_flow_validation_errors(hass: HomeAssistant) -> None:
-    """Flow reports missing_eq_bands, missing_smart_mode, no_media_player_selected."""
-    missing_eq = await setup_jbl_device(
-        hass,
-        exclude_unique_ids={"jbl_bar_1000_eq_125"},
-    )
+    """Flow reports missing_eq_bands when zero EQ bands exist."""
+    all_eq = {f"jbl_bar_1000_eq_{hz}" for hz in (125, 250, 500, 1000, 2000, 4000, 8000)}
+    missing_eq = await setup_jbl_device(hass, exclude_unique_ids=all_eq)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -64,23 +64,97 @@ async def test_config_flow_validation_errors(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "missing_eq_bands"}
 
 
-async def test_config_flow_missing_smart_mode_and_abort_duplicate(
+async def test_config_flow_optional_smart_mode_and_bar_300_default(
     hass: HomeAssistant,
 ) -> None:
-    """Flow reports missing_smart_mode and aborts already_configured."""
-    missing_sm = await setup_jbl_device(
+    """Missing smart_mode is allowed; Bar 300 defaults hardware_profile to compact."""
+    bar_300 = await setup_jbl_device(
         hass,
         exclude_unique_ids={"jbl_bar_1000_smart_mode"},
+        device_name="JBL Bar 300",
+        device_model="Bar 300",
     )
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_JBL_DEVICE_ID: missing_sm}
+        result["flow_id"], {CONF_JBL_DEVICE_ID: bar_300}
     )
-    assert result["errors"] == {"base": "missing_smart_mode"}
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "sources"
 
-    hass.config_entries.flow.async_abort(result["flow_id"])
+    created = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_SOURCE_MEDIA_PLAYERS: ["media_player.spotify"],
+            CONF_AI_TASK_ENTITY_ID: "ai_task.local_llm",
+        },
+    )
+    assert created["type"] is FlowResultType.CREATE_ENTRY
+    assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.COMPACT.value
+
+
+async def test_config_flow_bar_1300_mk2_defaults_to_subwoofer(
+    hass: HomeAssistant,
+) -> None:
+    """Bar 1300 MK2 must NOT match '300' as compact; defaults to subwoofer."""
+    bar_1300 = await setup_jbl_device(
+        hass,
+        device_name="JBL Bar 1300 MK2",
+        device_model="Bar 1300 MK2",
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_JBL_DEVICE_ID: bar_1300}
+    )
+    created = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_SOURCE_MEDIA_PLAYERS: ["media_player.spotify"],
+            CONF_AI_TASK_ENTITY_ID: "ai_task.local_llm",
+        },
+    )
+    assert created["type"] is FlowResultType.CREATE_ENTRY
+    assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.SUBWOOFER.value
+
+
+async def test_config_flow_bar_3000_and_invalid_options_default(
+    hass: HomeAssistant,
+) -> None:
+    """Bar 3000 defaults to subwoofer; invalid stored value normalizes in options."""
+    bar_3000 = await setup_jbl_device(
+        hass,
+        device_name="JBL Bar 3000",
+        device_model="Bar 3000",
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_JBL_DEVICE_ID: bar_3000}
+    )
+    created = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_SOURCE_MEDIA_PLAYERS: ["media_player.spotify"],
+            CONF_AI_TASK_ENTITY_ID: "ai_task.local_llm",
+        },
+    )
+    assert created["options"][CONF_HARDWARE_PROFILE] == HardwareProfile.SUBWOOFER.value
+
+    entry = hass.config_entries.async_get_entry(created["result"].entry_id)
+    assert entry is not None
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_HARDWARE_PROFILE: "invalid_hw"},
+    )
+    opt_flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert opt_flow["type"] is FlowResultType.FORM
+    data_schema = opt_flow["data_schema"]
+    hw_key = next(k for k in data_schema.schema if str(k) == CONF_HARDWARE_PROFILE)
+    assert hw_key.default() == HardwareProfile.SUBWOOFER.value
 
 
 async def test_config_flow_already_configured_and_empty_sources(
@@ -138,6 +212,7 @@ async def test_options_flow_coerces_int_and_reloads(hass: HomeAssistant) -> None
             CONF_RESTORE_CINEMA: False,
             CONF_VIDEO_SOURCES: ["TV", "HDMI1"],
             CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES: ["media_player.apple_tv"],
+            CONF_HARDWARE_PROFILE: HardwareProfile.COMPACT.value,
         },
     )
     assert updated["type"] is FlowResultType.CREATE_ENTRY
@@ -145,3 +220,4 @@ async def test_options_flow_coerces_int_and_reloads(hass: HomeAssistant) -> None
     assert isinstance(entry.options[CONF_DEBOUNCE_MISS_S], int)
     assert entry.options[CONF_RESTORE_CINEMA] is False
     assert entry.options[CONF_SOURCE_MEDIA_PLAYERS] == ["media_player.apple_tv"]
+    assert entry.options[CONF_HARDWARE_PROFILE] == HardwareProfile.COMPACT.value

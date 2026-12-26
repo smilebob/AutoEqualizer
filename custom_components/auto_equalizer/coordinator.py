@@ -27,9 +27,10 @@ from .const import (
     ActiveProfile,
     DecisionReason,
     DurableMode,
+    HardwareProfile,
     ProfileId,
 )
-from .profiles import DEFAULT_PROFILES, AcousticProfile
+from .profiles import AcousticProfile, get_profiles
 from .trigger import (
     NormalizedTrack,
     PlayerSnapshot,
@@ -54,6 +55,7 @@ class CoordinatorConfig:
     allow_music_on_video_sources: frozenset[str]
     debounce_miss_s: float = float(DEFAULT_DEBOUNCE_MISS_S)
     restore_cinema: bool = True
+    hardware_profile: HardwareProfile = HardwareProfile.SUBWOOFER
 
 
 class AutoEqualizerCoordinator:
@@ -83,6 +85,7 @@ class AutoEqualizerCoordinator:
         self.adapter = adapter
         self.cache = cache
         self.classifier = classifier
+        self._profiles = get_profiles(config.hardware_profile)
 
         self._monotonic = monotonic_fn
         self._coalesce_s = coalesce_s
@@ -214,6 +217,8 @@ class AutoEqualizerCoordinator:
             return
         self._dry_run = dry_run
         if dry_run:
+            self._cancel_handle("_wake_reconcile_handle")
+            self._bump_generation()
             self._expected_profile = None
         self._notify()
 
@@ -305,7 +310,11 @@ class AutoEqualizerCoordinator:
             )
             return
 
-        if entity_id == caps.smart_mode or entity_id in caps.eq_bands.values():
+        if (
+            entity_id == caps.smart_mode
+            or entity_id == caps.sound_mode
+            or entity_id in caps.eq_bands.values()
+        ):
             await self._handle_audio_param_change(old_val, new_val)
 
     async def _handle_power_change(
@@ -322,7 +331,7 @@ class AutoEqualizerCoordinator:
 
         if new_norm == "off":
             self._cancel_handle("_wake_reconcile_handle")
-            self._cancel_decision_task()
+            self._bump_generation()
             if self._mode == DurableMode.MOVIE_PASSIVE:
                 self._mode = DurableMode.IDLE
                 self._notify()
@@ -397,18 +406,28 @@ class AutoEqualizerCoordinator:
 
         if not self.adapter.matches_profile(self._expected_profile):
             self._cancel_decision_task()
+            self._cancel_handle("_wake_reconcile_handle")
+            self._bump_generation()
             self._mode = DurableMode.MANUAL_OVERRIDE
             self._last_reason = DecisionReason.MANUAL_OVERRIDE_ACTIVE
             self._notify()
 
     def _maybe_schedule_unconverged_recovery(self) -> None:
-        if self._dry_run or self._active_profile != ActiveProfile.UNCONVERGED:
+        if self._dry_run or self.adapter.read_power_state() != "on":
             return
-        if self.adapter.read_power_state() != "on":
-            return
-        if self._mode == DurableMode.MUSIC_ACTIVE:
+        if self._mode == DurableMode.MUSIC_ACTIVE and (
+            self._active_profile == ActiveProfile.UNCONVERGED
+            or (
+                self._expected_profile is not None
+                and not self.adapter.matches_profile(self._expected_profile)
+            )
+        ):
             self._schedule_wake_reconcile()
-        elif self._mode == DurableMode.MOVIE_PASSIVE and self.config.restore_cinema:
+        elif (
+            self._mode == DurableMode.MOVIE_PASSIVE
+            and self._active_profile == ActiveProfile.UNCONVERGED
+            and self.config.restore_cinema
+        ):
             generation = self._bump_generation()
             self._spawn_bg_task(self._restore_cinema_profile(generation))
 
@@ -524,7 +543,7 @@ class AutoEqualizerCoordinator:
             self._last_source = "cache"
             self._last_latency_ms = 0
             await self._apply_music_profile(
-                DEFAULT_PROFILES[cached],
+                self._profiles[cached],
                 generation,
                 from_cache=True,
             )
@@ -570,7 +589,7 @@ class AutoEqualizerCoordinator:
         self._last_error = None
         if track.cache_key is not None:
             self.cache.set(track.cache_key, result.profile_id)
-        profile = DEFAULT_PROFILES[ProfileId(result.profile_id.value)]
+        profile = self._profiles[ProfileId(result.profile_id.value)]
         await self._apply_music_profile(profile, generation, from_cache=False)
 
     async def _apply_music_profile(
@@ -623,6 +642,7 @@ class AutoEqualizerCoordinator:
     async def _enter_movie_passive(self) -> None:
         self._cancel_handle("_pause_grace_handle")
         self._cancel_handle("_idle_handle")
+        self._cancel_handle("_wake_reconcile_handle")
         generation = self._bump_generation()
 
         previous_mode = self._mode
@@ -644,7 +664,7 @@ class AutoEqualizerCoordinator:
             or self._mode != DurableMode.MOVIE_PASSIVE
         ):
             return
-        cinema = DEFAULT_PROFILES[ProfileId.CINEMA]
+        cinema = self._profiles[ProfileId.CINEMA]
         result = await self._apply_with_settle(cinema, generation)
         if (
             not result.succeeded
@@ -699,19 +719,26 @@ class AutoEqualizerCoordinator:
                 self._arm_settle_window()
 
     async def _reconcile_expected_profile(self) -> None:
+        expected = self._expected_profile
         if (
             not self._enabled
             or self._shutting_down
             or self._mode != DurableMode.MUSIC_ACTIVE
-            or self._expected_profile is None
+            or expected is None
             or self._active_eligible_music() is None
+            or (self._decision_task is not None and not self._decision_task.done())
         ):
             return
-        result = await self._apply_with_settle(self._expected_profile)
+        generation = self._bump_generation()
+        result = await self._apply_with_settle(expected, generation)
+        if (
+            not self._is_generation_active(generation)
+            or self._mode != DurableMode.MUSIC_ACTIVE
+            or self._expected_profile is not expected
+        ):
+            return
         if result.succeeded:
-            self._active_profile = ActiveProfile(
-                self._expected_profile.profile_id.value
-            )
+            self._active_profile = ActiveProfile(expected.profile_id.value)
             self._last_error = None
             self._last_reason = result.reason
         elif result.reason == DecisionReason.WRITE_ERROR_UNCONVERGED:
@@ -769,6 +796,8 @@ class AutoEqualizerCoordinator:
     def _reset_to_idle(self, reason: DecisionReason) -> None:
         self._cancel_decision_task()
         self._cancel_handle("_idle_handle")
+        self._cancel_handle("_wake_reconcile_handle")
+        self._bump_generation()
         self._expected_profile = None
         self._mode = DurableMode.IDLE
         self._last_reason = reason

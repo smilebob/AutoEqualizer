@@ -13,11 +13,9 @@ from .conftest import make_config_entry, setup_jbl_device
 
 
 async def test_setup_entry_not_ready_when_jbl_incomplete(hass: HomeAssistant) -> None:
-    """Missing required JBL entities puts ConfigEntry into SETUP_RETRY."""
-    device_id = await setup_jbl_device(
-        hass,
-        exclude_unique_ids={"jbl_bar_1000_eq_8000"},
-    )
+    """Zero EQ bands puts ConfigEntry into SETUP_RETRY."""
+    all_eq = {f"jbl_bar_1000_eq_{hz}" for hz in (125, 250, 500, 1000, 2000, 4000, 8000)}
+    device_id = await setup_jbl_device(hass, exclude_unique_ids=all_eq)
     entry = make_config_entry(device_id)
     entry.add_to_hass(hass)
 
@@ -88,3 +86,58 @@ async def test_entities_setup_controls_and_unload(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_hardware_profile_wiring_and_invalid_fallback(
+    hass: HomeAssistant,
+) -> None:
+    """async_setup_entry applies compact profile and falls back on invalid value."""
+    from custom_components.auto_equalizer.const import (
+        CONF_HARDWARE_PROFILE,
+        HardwareProfile,
+    )
+    from custom_components.auto_equalizer.profiles import (
+        COMPACT_PROFILES,
+        DEFAULT_PROFILES,
+    )
+
+    device_id = await setup_jbl_device(hass)
+    entry_compact = make_config_entry(device_id, entry_id="compact_entry")
+    entry_compact.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry_compact,
+        options={**entry_compact.options, CONF_HARDWARE_PROFILE: "compact"},
+    )
+    assert await hass.config_entries.async_setup(entry_compact.entry_id)
+    await hass.async_block_till_done()
+    assert entry_compact.runtime_data.config.hardware_profile == HardwareProfile.COMPACT
+    assert entry_compact.runtime_data._profiles is COMPACT_PROFILES
+    await hass.config_entries.async_unload(entry_compact.entry_id)
+
+    entry_invalid = make_config_entry(device_id, entry_id="invalid_entry")
+    entry_invalid.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry_invalid,
+        options={**entry_invalid.options, CONF_HARDWARE_PROFILE: "unknown_model"},
+    )
+    assert await hass.config_entries.async_setup(entry_invalid.entry_id)
+    await hass.async_block_till_done()
+    assert (
+        entry_invalid.runtime_data.config.hardware_profile == HardwareProfile.SUBWOOFER
+    )
+    assert entry_invalid.runtime_data._profiles is DEFAULT_PROFILES
+    await hass.config_entries.async_unload(entry_invalid.entry_id)
+
+    entry_legacy = make_config_entry(device_id, entry_id="legacy_entry")
+    legacy_opts = {
+        k: v for k, v in entry_legacy.options.items() if k != CONF_HARDWARE_PROFILE
+    }
+    entry_legacy.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry_legacy, options=legacy_opts)
+    assert await hass.config_entries.async_setup(entry_legacy.entry_id)
+    await hass.async_block_till_done()
+    assert (
+        entry_legacy.runtime_data.config.hardware_profile == HardwareProfile.SUBWOOFER
+    )
+    assert entry_legacy.runtime_data._profiles is DEFAULT_PROFILES
+    await hass.config_entries.async_unload(entry_legacy.entry_id)

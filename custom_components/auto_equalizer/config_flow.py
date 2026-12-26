@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -32,6 +33,7 @@ from .const import (
     CONF_AI_TASK_ENTITY_ID,
     CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES,
     CONF_DEBOUNCE_MISS_S,
+    CONF_HARDWARE_PROFILE,
     CONF_JBL_DEVICE_ID,
     CONF_RESTORE_CINEMA,
     CONF_SOURCE_MEDIA_PLAYERS,
@@ -39,11 +41,17 @@ from .const import (
     DEFAULT_DEBOUNCE_MISS_S,
     DEFAULT_VIDEO_SOURCES,
     DOMAIN,
+    HardwareProfile,
 )
 
 
 def _options_schema(defaults: dict[str, Any]) -> vol.Schema:
     """Build schema for AutoEqualizerOptionsFlow."""
+    raw_hw = defaults.get(CONF_HARDWARE_PROFILE, HardwareProfile.SUBWOOFER.value)
+    try:
+        hw_default = HardwareProfile(raw_hw).value
+    except ValueError:
+        hw_default = HardwareProfile.SUBWOOFER.value
     return vol.Schema(
         {
             vol.Required(
@@ -90,6 +98,15 @@ def _options_schema(defaults: dict[str, Any]) -> vol.Schema:
             ): EntitySelector(
                 EntitySelectorConfig(domain="media_player", multiple=True)
             ),
+            vol.Required(
+                CONF_HARDWARE_PROFILE,
+                default=hw_default,
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[profile.value for profile in HardwareProfile],
+                    translation_key="hardware_profile",
+                )
+            ),
         }
     )
 
@@ -104,6 +121,7 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._jbl_device_id: str | None = None
         self._device_name: str = "JBL Bar"
         self._suggested_media_player: str | None = None
+        self._suggested_hardware_profile: str = HardwareProfile.SUBWOOFER.value
 
     async def async_step_user(
         self,
@@ -116,8 +134,6 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
             caps = discover_jbl_capabilities(self.hass, device_id)
             if caps.missing_eq_bands:
                 errors["base"] = "missing_eq_bands"
-            elif caps.missing_smart_mode:
-                errors["base"] = "missing_smart_mode"
             else:
                 await self.async_set_unique_id(device_id)
                 self._abort_if_unique_id_configured()
@@ -127,6 +143,12 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
                     (device.name_by_user or device.name) if device else "JBL Bar"
                 ) or "JBL Bar"
                 self._suggested_media_player = caps.media_player
+                model_hint = ((device.model or "") if device else "").casefold()
+                self._suggested_hardware_profile = (
+                    HardwareProfile.COMPACT.value
+                    if re.search(r"(?<!\d)300(?!\d)", model_hint) is not None
+                    else HardwareProfile.SUBWOOFER.value
+                )
                 return await self.async_step_sources()
 
         schema = vol.Schema(
@@ -163,6 +185,10 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_RESTORE_CINEMA: True,
                         CONF_VIDEO_SOURCES: list(DEFAULT_VIDEO_SOURCES),
                         CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES: [],
+                        CONF_HARDWARE_PROFILE: user_input.get(
+                            CONF_HARDWARE_PROFILE,
+                            self._suggested_hardware_profile,
+                        ),
                     },
                 )
 
@@ -179,6 +205,15 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required(CONF_AI_TASK_ENTITY_ID): EntitySelector(
                     EntitySelectorConfig(domain="ai_task")
+                ),
+                vol.Required(
+                    CONF_HARDWARE_PROFILE,
+                    default=self._suggested_hardware_profile,
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[profile.value for profile in HardwareProfile],
+                        translation_key="hardware_profile",
+                    )
                 ),
             }
         )
