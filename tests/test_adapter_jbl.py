@@ -181,3 +181,34 @@ async def test_on_write_callback_and_non_finite_eq_guard(hass: HomeAssistant) ->
     assert adapter.read_eq_band(125) is None
     hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "inf")
     assert adapter.read_eq_band(125) is None
+
+
+async def test_play_medium_discovery_and_effective_source_fallback(
+    hass: HomeAssistant,
+) -> None:
+    """Disabled play_medium is ignored; enabled one overrides source until unknown."""
+    from homeassistant.helpers import entity_registry as er
+
+    device_id = await setup_jbl_device(hass)
+    caps_disabled = discover_jbl_capabilities(hass, device_id)
+    assert caps_disabled.play_medium is None
+
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        "sensor.jbl_bar_1000_play_medium",
+        disabled_by=None,
+    )
+    hass.states.async_set("sensor.jbl_bar_1000_source", "tv")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "AIRPLAY")
+
+    caps_enabled = discover_jbl_capabilities(hass, device_id)
+    assert caps_enabled.play_medium == "sensor.jbl_bar_1000_play_medium"
+    assert "sensor.jbl_bar_1000_play_medium" in caps_enabled.watched_entity_ids
+
+    adapter = JblSoundbarAdapter(hass, caps_enabled, write_spacing_s=0.0)
+    assert adapter.read_play_medium() == "AIRPLAY"
+    assert adapter.read_effective_source() == "AIRPLAY"
+
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "unknown")
+    assert adapter.read_play_medium() is None
+    assert adapter.read_effective_source() == "tv"

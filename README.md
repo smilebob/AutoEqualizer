@@ -7,6 +7,7 @@ Intégration personnalisée Home Assistant (HACS) pour adapter automatiquement l
 - Home Assistant `>= 2025.8.0`
 - Intégration [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) configurée pour la JBL Bar 1000 MK1
 - Une intégration fournisseur exposant une entité `ai_task` (Ollama local, OpenAI, Anthropic, Google Generative AI, OpenRouter, etc.)
+- *(Recommandé pour AirPlay / Chromecast / Spotify Connect)* : activez le capteur `sensor.*_play_medium` dans l'intégration `SH1FT-W/jbl-bar` (désactivé par défaut). Lorsqu'il est activé, AutoEqualizer l'utilise en priorité sur `sensor.*_source` pour distinguer les flux réseau audio d'une entrée `TV`/`HDMI`.
 
 ## Installation via HACS
 
@@ -33,6 +34,7 @@ Intégration personnalisée Home Assistant (HACS) pour adapter automatiquement l
 ## Dépannage
 
 - **`missing_eq_bands` / `missing_smart_mode`** : vérifiez que `SH1FT-W/jbl-bar` expose bien les 7 bandes `number.*_eq_{hz}` et `switch.*_smart_mode` activées dans le registre d'entités.
+- **Bloqué en `movie_passive` pendant une écoute AirPlay / Chromecast / Spotify** : si `sensor.*_source` reste sur `tv`/`hdmi`, activez `sensor.*_play_medium` sur l'appareil JBL dans Home Assistant (Paramètres → Appareils et services → JBL Bar → entité désactivée *Play Medium*), puis rechargez AutoEqualizer.
 - **`api_error_noop`** : l'entité `ai_task` est injoignable ou a expiré ; les albums déjà en cache continuent d'être appliqués.
 - **`manual_override_active`** : une retouche manuelle a été détectée après stabilisation (`22 s`). Appuyez sur `button.auto_equalizer_reset_override` ou attendez la fin de session (`300 s`).
 

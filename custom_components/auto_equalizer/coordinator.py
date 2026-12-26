@@ -288,9 +288,9 @@ class AutoEqualizerCoordinator:
             await self._handle_power_change(old_val, new_val)
             return
 
-        if entity_id in (caps.source, caps.audio_format):
+        if entity_id in (caps.source, caps.play_medium, caps.audio_format):
             await self._handle_source_or_format_change(
-                is_source_change=(entity_id == caps.source),
+                is_source_change=(entity_id in (caps.source, caps.play_medium)),
                 old_val=old_val,
                 new_val=new_val,
             )
@@ -447,7 +447,7 @@ class AutoEqualizerCoordinator:
         return is_music_eligible(
             self._last_snapshots,
             self.config.source_media_players,
-            self.adapter.read_source(),
+            self.adapter.read_effective_source(),
             self.config.video_sources,
             self.config.allow_music_on_video_sources,
         )
@@ -456,7 +456,7 @@ class AutoEqualizerCoordinator:
         return is_video_source(
             self._last_snapshots,
             self.config.source_media_players,
-            self.adapter.read_source(),
+            self.adapter.read_effective_source(),
             self.adapter.read_audio_format(),
             self.config.video_sources,
             self.config.allow_music_on_video_sources,

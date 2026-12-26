@@ -96,6 +96,9 @@ DEFAULT_VIDEO_SOURCES: tuple[str, ...] = (
     "HDMI1",
     "HDMI2",
     "HDMI3",
+    "HDMI_1",
+    "HDMI_2",
+    "HDMI_3",
     "OPTICAL",
 )
 VIDEO_AUDIO_FORMAT_TOKENS: tuple[str, ...] = ("atmos", "ddp", "dts", "6ch")

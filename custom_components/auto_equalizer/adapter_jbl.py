@@ -35,6 +35,7 @@ class JblCapabilities:
     smart_mode: str | None
     power: str | None = None
     source: str | None = None
+    play_medium: str | None = None
     audio_format: str | None = None
     media_player: str | None = None
 
@@ -57,7 +58,13 @@ class JblCapabilities:
     def watched_entity_ids(self) -> tuple[str, ...]:
         """Return all JBL entity_ids the coordinator should observe."""
         ids: list[str] = [self.eq_bands[hz] for hz in EQ_BANDS if hz in self.eq_bands]
-        for entity_id in (self.smart_mode, self.power, self.source, self.audio_format):
+        for entity_id in (
+            self.smart_mode,
+            self.power,
+            self.source,
+            self.play_medium,
+            self.audio_format,
+        ):
             if entity_id is not None:
                 ids.append(entity_id)
         return tuple(ids)
@@ -121,6 +128,7 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
     smart_mode: str | None = None
     power: str | None = None
     source: str | None = None
+    play_medium: str | None = None
     audio_format: str | None = None
     media_player: str | None = None
 
@@ -145,6 +153,10 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
         elif domain == "sensor" and (uid.endswith("_source") or tkey == "source"):
             source = entry.entity_id
         elif domain == "sensor" and (
+            uid.endswith("_play_medium") or tkey == "play_medium"
+        ):
+            play_medium = entry.entity_id
+        elif domain == "sensor" and (
             uid.endswith("_audio_format") or tkey == "audio_format"
         ):
             audio_format = entry.entity_id
@@ -157,6 +169,7 @@ def discover_jbl_capabilities(hass: HomeAssistant, device_id: str) -> JblCapabil
         smart_mode=smart_mode,
         power=power,
         source=source,
+        play_medium=play_medium,
         audio_format=audio_format,
         media_player=media_player,
     )
@@ -216,6 +229,17 @@ class JblSoundbarAdapter:
     def read_source(self) -> str | None:
         """Return current source sensor raw string or None if unavailable."""
         return _read_raw_str(self._hass, self._caps.source)
+
+    def read_play_medium(self) -> str | None:
+        """Return current play_medium sensor raw string or None if unavailable."""
+        return _read_raw_str(self._hass, self._caps.play_medium)
+
+    def read_effective_source(self) -> str | None:
+        """Prefer enabled play_medium sensor (captures network streams) over source."""
+        play_medium = self.read_play_medium()
+        if play_medium is not None:
+            return play_medium
+        return self.read_source()
 
     def read_audio_format(self) -> str | None:
         """Return current audio_format sensor raw string or None."""

@@ -429,3 +429,76 @@ async def test_dry_run_noop_does_not_arm_expected_profile(
     )
     assert coordinator.mode == DurableMode.MUSIC_ACTIVE
     await coordinator.async_shutdown()
+
+
+async def test_play_medium_overrides_tv_source_for_network_streams(
+    hass: HomeAssistant,
+) -> None:
+    """Enabled play_medium='AIRPLAY' allows music even when source stays 'tv'."""
+    from homeassistant.helpers import entity_registry as er
+
+    device_id = await setup_jbl_device(hass)
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        "sensor.jbl_bar_1000_play_medium",
+        disabled_by=None,
+    )
+    hass.states.async_set("sensor.jbl_bar_1000_source", "tv")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "AIRPLAY")
+
+    caps = discover_jbl_capabilities(hass, device_id)
+    recorder = ServiceRecorder(hass)
+    recorder.register()
+    register_ai_task_mock(
+        hass, {"profile_id": "classical_orchestral", "confidence": "high"}
+    )
+    fake_clock = FakeClock()
+    cache = ClassificationCache(hass, "play_medium_test")
+    await cache.async_load()
+    classifier = AiTaskClassifier(hass, "ai_task.local_llm", monotonic_fn=fake_clock)
+    adapter = JblSoundbarAdapter(hass, caps, write_spacing_s=0.0)
+    config = CoordinatorConfig(
+        source_media_players=("media_player.spotify",),
+        video_sources=DEFAULT_VIDEO_SOURCES,
+        allow_music_on_video_sources=frozenset(),
+        debounce_miss_s=0.02,
+        restore_cinema=True,
+    )
+    coordinator = AutoEqualizerCoordinator(
+        hass,
+        "play_medium_test",
+        config,
+        adapter,
+        cache,
+        classifier,
+        monotonic_fn=fake_clock,
+        coalesce_s=0.01,
+        cinema_retry_delay_s=0.01,
+    )
+    coordinator.set_dry_run(False)
+    coordinator.initialize_snapshots()
+
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {
+            "media_artist": "Beethoven",
+            "media_album_name": "Symphony",
+            "media_title": "1",
+        },
+    )
+    await asyncio.sleep(0.06)
+    assert coordinator.mode == DurableMode.MUSIC_ACTIVE
+    assert coordinator.active_profile == ActiveProfile.CLASSICAL_ORCHESTRAL
+
+    recorder.calls.clear()
+    await _emit_state(hass, coordinator, "media_player.spotify", "paused")
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "TV", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert recorder.calls[0][1] == "turn_on"
+    await coordinator.async_shutdown()
