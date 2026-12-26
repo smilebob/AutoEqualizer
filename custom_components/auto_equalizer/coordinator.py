@@ -653,10 +653,7 @@ class AutoEqualizerCoordinator:
         self._expected_profile = None
         self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
 
-        if (
-            previous_mode in (DurableMode.MUSIC_ACTIVE, DurableMode.MANUAL_OVERRIDE)
-            and self.config.restore_cinema
-        ):
+        if previous_mode != DurableMode.MOVIE_PASSIVE and self.config.restore_cinema:
             await self._restore_cinema_profile(generation)
         else:
             self._notify()

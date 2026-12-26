@@ -14,6 +14,7 @@ Durant la session, le projet a été amené de la conception initiale jusqu'à l
 - **v0.1.0 → v0.1.3** : implémentation complète de l'intégration, préférence `play_medium` sur `source` pour les flux réseau, licence GPLv3, internationalisation du `README.md`, correction des lecteurs non-TV sans `media_content_type`, réévaluation à la réactivation, icône de marque (`brand/icon.png` et `brand/icon@2x.png`).
 - **v0.2.0** (`144eb11`) : support multi-modèles JBL One (**Bar 300, 500, 700, 800, 1000, 1300 MK1 & MK2**), conçu et vérifié via EGM-Lite (`[✅ LGTM]` après 5 passes de revue).
 - **CI & découvrabilité HACS** (`70b15f0`, `6d8d670`) : métadonnées GitHub mises à jour (description + 7 topics), ajout de `.github/workflows/validate.yml` (`hassfest` + `hacs/action`), tri des clés de `manifest.json`.
+- **v0.3.1** : restauration `cinema` déclenchée également depuis `idle` (Veille) lors d'un passage en film HDMI/TV (remet à `0.0` les bandes EQ musicales résiduelles même si la barre a réactivé `smart_mode` toute seule), et inversion de l'ordre d'écriture pour `cinema` (remise à `0.0` des bandes EQ avant `smart_mode = on`).
 - **v0.3.0** : refonte acoustique complète — 9 profils (`pop_vocal`, `rock_metal`, `hip_hop_urban`, `vocal_spoken` strictement parlé + `classical_orchestral`, `jazz_acoustic`, `electronic_bass`, `neutral`, `cinema`), 3 classes matérielles (`compact`, `subwoofer`, `flagship`), support podcasts & radios (`media_content_type`, `media_series_title`, `media_channel`, `media_playlist`, `app_name`), prompt LLM orienté portée (`album` / `series` / `track`), et purge auto du cache via `CACHE_TAXONOMY_VERSION = 2`.
 - **Communication communautaire** : brouillons prêts à poster dans `community_posts.md` (artéfact de session) et issue ouverte sur `SH1FT-W/jbl-bar` (`https://github.com/SH1FT-W/jbl-bar/issues/16`).
 
@@ -76,7 +77,7 @@ Durant la session, le projet a été amené de la conception initiale jusqu'à l
 
 - **Branche / HEAD** : `main` à `6d8d670` (`chore: sort manifest.json keys for hassfest`), synchronisé avec `origin/main`.
 - **Arbre de travail** : propre.
-- **Release GitHub** : `v0.3.0` (`https://github.com/smilebob/AutoEqualizer/releases/tag/v0.3.0`).
+- **Release GitHub** : `v0.3.1` (`https://github.com/smilebob/AutoEqualizer/releases/tag/v0.3.1`).
 - **Python / venv** : utiliser impérativement `.venv/bin/{ruff,mypy,pytest,python}` (Python `3.13.17`, `homeassistant==2026.2.3`, `pytest-homeassistant-custom-component==0.13.316`). Le `python3` système (`3.14.11`) est incompatible avec Home Assistant.
 - **Vérifications locales validées pour `v0.3.0`** :
   - `.venv/bin/ruff format --check .` : 24 fichiers conformes.

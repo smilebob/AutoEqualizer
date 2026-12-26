@@ -211,7 +211,8 @@ async def test_cuj3_cuj4_manual_override_then_movie_restores_cinema(
     assert coordinator.mode == DurableMode.MOVIE_PASSIVE
     assert coordinator.active_profile == ActiveProfile.CINEMA
     assert coordinator.last_decision_reason == DecisionReason.MOVIE_GUARD_ACTIVE
-    assert recorder.calls[0][1] == "turn_on"
+    assert recorder.calls[-1][1] == "turn_on"
+    assert all(call[0] == "number" for call in recorder.calls[:-1])
     await coordinator.async_shutdown()
 
 
@@ -502,7 +503,8 @@ async def test_play_medium_overrides_tv_source_for_network_streams(
     )
     assert coordinator.mode == DurableMode.MOVIE_PASSIVE
     assert coordinator.active_profile == ActiveProfile.CINEMA
-    assert recorder.calls[0][1] == "turn_on"
+    assert recorder.calls[-1][1] == "turn_on"
+    assert all(call[0] == "number" for call in recorder.calls[:-1])
     await coordinator.async_shutdown()
 
 
@@ -879,4 +881,43 @@ async def test_podcast_playback_triggers_vocal_spoken_and_caches_by_series(
     assert coordinator.cache_hits == 1
     assert recorder.calls == []
     assert coordinator.last_decision_reason == DecisionReason.CACHE_HIT_NOOP
+    await coordinator.async_shutdown()
+
+
+async def test_idle_to_movie_restores_cinema_eq_even_when_smart_mode_already_on(
+    hass: HomeAssistant,
+) -> None:
+    """Entering MOVIE_PASSIVE from IDLE zeroes leftover music EQ bands."""
+    coordinator, recorder, _, _ = await _build_coordinator(hass)
+    # Soundbar woke up on HDMI with smart_mode already ON, but music EQ still set
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "on")
+    hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "-3.0")
+    hass.states.async_set("number.jbl_bar_1000_eq_8000_hz", "1.5")
+
+    assert coordinator.mode == DurableMode.IDLE
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI1", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert recorder.calls == [
+        (
+            "number",
+            "set_value",
+            {"entity_id": "number.jbl_bar_1000_eq_125_hz", "value": 0.0},
+        ),
+        (
+            "number",
+            "set_value",
+            {"entity_id": "number.jbl_bar_1000_eq_8000_hz", "value": 0.0},
+        ),
+    ]
+
+    # Once already in MOVIE_PASSIVE, subsequent video events remain passive
+    recorder.calls.clear()
+    hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "2.0")
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_audio_format", "ATMOS", is_jbl=True
+    )
+    assert recorder.calls == []
     await coordinator.async_shutdown()

@@ -417,26 +417,40 @@ class JblSoundbarAdapter:
         is_cancelled: Callable[[], bool] | None,
         on_write: Callable[[], None] | None,
     ) -> ApplyResult:
-        """Execute sound_mode/smart_mode first, then ascending EQ bands."""
-        operations: list[tuple[str, str, dict[str, object]]] = []
+        """Execute mode and EQ updates in firmware-safe order.
+
+        Music (smart_mode=False / sound_mode='music'): switch mode first, then
+        write ascending EQ bands. Cinema (smart_mode=True): zero EQ bands first,
+        then enable smart_mode last.
+        """
+        mode_op: tuple[str, str, dict[str, object]] | None = None
         if diff.sound_mode_option is not None and self._caps.sound_mode is not None:
-            operations.append(
-                (
-                    "select",
-                    "select_option",
-                    {
-                        "entity_id": self._caps.sound_mode,
-                        "option": diff.sound_mode_option,
-                    },
-                )
+            mode_op = (
+                "select",
+                "select_option",
+                {
+                    "entity_id": self._caps.sound_mode,
+                    "option": diff.sound_mode_option,
+                },
             )
         elif diff.smart_mode is not None and self._caps.smart_mode is not None:
             service = "turn_on" if diff.smart_mode else "turn_off"
-            operations.append(("switch", service, {"entity_id": self._caps.smart_mode}))
-        for _hz, entity_id, value in diff.eq_updates:
-            operations.append(
-                ("number", "set_value", {"entity_id": entity_id, "value": value})
-            )
+            mode_op = ("switch", service, {"entity_id": self._caps.smart_mode})
+
+        eq_ops: list[tuple[str, str, dict[str, object]]] = [
+            ("number", "set_value", {"entity_id": entity_id, "value": value})
+            for _hz, entity_id, value in diff.eq_updates
+        ]
+
+        operations: list[tuple[str, str, dict[str, object]]] = []
+        if diff.smart_mode is True:
+            operations.extend(eq_ops)
+            if mode_op is not None:
+                operations.append(mode_op)
+        else:
+            if mode_op is not None:
+                operations.append(mode_op)
+            operations.extend(eq_ops)
 
         writes_attempted = 0
         for idx, (domain, service, data) in enumerate(operations):

@@ -288,14 +288,15 @@ async def test_sound_mode_music_on_bar_1300_mk2(hass: HomeAssistant) -> None:
     )
     assert not any(call[0] == "switch" for call in recorder.calls)
 
-    # Cinema restores smart_mode=on
+    # Cinema zeroes EQ bands first, then restores smart_mode=on last
     recorder.calls.clear()
     cinema_res = await adapter.async_apply_profile(
         DEFAULT_PROFILES[ProfileId.CINEMA],
         dry_run=False,
     )
     assert cinema_res.succeeded is True
-    assert recorder.calls[0] == (
+    assert all(call[0] == "number" for call in recorder.calls[:-1])
+    assert recorder.calls[-1] == (
         "switch",
         "turn_on",
         {"entity_id": "switch.jbl_bar_1000_smart_mode"},
