@@ -223,17 +223,6 @@ def normalize_source(source: str | None) -> str | None:
     return cleaned
 
 
-def is_shared_video_player(
-    snapshot: PlayerSnapshot,
-    allow_music_on_video_sources: Collection[str],
-) -> bool:
-    """Return True if the player can also carry video content."""
-    return (
-        snapshot.entity_id in allow_music_on_video_sources
-        or snapshot.device_class == "tv"
-    )
-
-
 def is_audio_content_type(
     content_type: str | None,
     *,

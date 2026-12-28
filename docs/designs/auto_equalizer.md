@@ -1,16 +1,16 @@
-# AutoEqualizer — Intégration Home Assistant (HACS) pour JBL Bar 1000 MK1
+# AutoEqualizer — Intégration Home Assistant (HACS) pour JBL Bar (série JBL One)
 
 *   **Author :** smilebob
-*   **Status :** Draft
-*   **Date :** 2026-12-25
+*   **Status :** Implemented (v0.3.1)
+*   **Date :** 2026-12-28
 
 --------------------------------------------------------------------------------
 
 ## Overview
 
-AutoEqualizer est une intégration custom Home Assistant en Python, distribuée via HACS (*Home Assistant Community Store*) depuis le dépôt GitHub personnel de l'auteur (`smilebob/AutoEqualizer`). Elle adapte automatiquement les réglages audio d'une barre de son **JBL Bar 1000 MK1** pilotée localement par [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) en fonction de la musique en cours de lecture.
+AutoEqualizer est une intégration custom Home Assistant en Python, distribuée via HACS (*Home Assistant Community Store*) depuis le dépôt GitHub personnel de l'auteur (`smilebob/AutoEqualizer`, licence `GPL-3.0-or-later`). Elle adapte automatiquement les réglages audio d'une barre de son **JBL Bar série JBL One (Bar 300, 500, 700, 800, 1000, 1300 et 1300X, MK1 & MK2)** pilotée localement par [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) en fonction de l'audio en cours de lecture (musique, podcasts, radios).
 
-L'intégration observe une liste configurée de lecteurs `media_player` et classe le style musical via l'action native Home Assistant [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) vers un catalogue fermé de **5 profils musicaux nommés** (complétés par `neutral`, le signal `unknown` et le profil fixe `cinema`). Les résultats validés sont mis en cache localement dans `.storage`. AutoEqualizer n'écrit sur la barre que le différentiel entre l'état courant observé et le profil cible, cède la main sur retouche manuelle pour la session musicale en cours, et restaure un profil fixe « Cinéma » dès qu'une source vidéo/TV démarre.
+L'intégration observe une liste configurée de lecteurs `media_player` et classe le contenu via l'action native Home Assistant [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) vers un catalogue fermé de **7 profils audio actifs nommés** (complétés par `neutral`, le signal `unknown` et le profil fixe `cinema`), déclinés en **3 classes matérielles** (`subwoofer`, `flagship`, `compact`). Les résultats validés sont mis en cache localement dans `.storage` avec versionnement de taxonomie (`CACHE_TAXONOMY_VERSION = 2`). AutoEqualizer n'écrit sur la barre que le différentiel entre l'état courant observé et le profil cible, cède la main sur retouche manuelle pour la session musicale en cours, et restaure le profil fixe « Cinéma » dès qu'une source vidéo/TV démarre (y compris depuis `idle`).
 
 ## The Problem
 
@@ -28,8 +28,8 @@ AutoEqualizer sépare la classification sémantique (catalogue fermé via `ai_ta
 ## Goals
 
 *   **Distribution HACS autonome :** livrer une intégration custom Home Assistant en Python, installable via HACS et configurable via l'interface Home Assistant (Config Flow + Options Flow) sans édition YAML.
-*   **Découverte dynamique des entités JBL Bar 1000 MK1 :** à partir d'un unique appareil JBL (`device_id`) sélectionné dans le Config Flow, découvrir dynamiquement les 7 bandes EQ (`125 Hz`–`8 kHz`), `Smart Mode`, `power`, `source` et `audio_format` via le registre d'entités HA, en excluant `audio_sync`, `button.*_bass`, `switch.*_nightmode` (`night_mode`), `pure_voice`, `rear_volume` et `eq_preset`.
-*   **Rendu reproductible à risque d'écrêtage réduit :** borner la classification à un catalogue fermé de **5 profils musicaux nommés**, plus `neutral`, `unknown` et le profil fixe `cinema`, traduits localement en courbes EQ prédéfinies à atténuation dans le grave et gain positif plafonné à `+3.0 dB`.
+*   **Découverte dynamique multi-modèles JBL One (300/500/700/800/1000/1300/1300X MK1 & MK2) :** à partir d'un unique appareil JBL (`device_id`) sélectionné dans le Config Flow, découvrir dynamiquement les bandes EQ disponibles (`125 Hz`–`8 kHz`, tolérance partielle `>= 1` bande), `smart_mode` (optionnel), `sound_mode` (`select`, optionnel), `power`, `source`, `play_medium` (si activé) et `audio_format` via le registre d'entités HA, en excluant les 13 clés de `EXCLUDED_ENTITY_KEYS` (`audio_sync`, `bass`, `night_mode`, `nightmode`, `pure_voice`, `rear_volume`, `eq_preset`, `volume`, `feedback_tone`, `deep_sleep`, `sleep_timer`, `broadcast`, `atmos_level`).
+*   **Rendu reproductible adapté au matériel :** borner la classification à un catalogue fermé de **7 profils audio actifs nommés** (`classical_orchestral`, `jazz_acoustic`, `pop_vocal`, `rock_metal`, `hip_hop_urban`, `electronic_bass`, `vocal_spoken`), plus `neutral`, `unknown` et le profil fixe `cinema`, traduits localement en 3 jeux de courbes EQ (`subwoofer`, `flagship`, `compact`) à gain positif plafonné à `+3.0 dB`.
 *   **Stabilité d'écoute et écritures minimales :** ignorer les rafraîchissements de position/volume des `media_player`, absorber le zapping rapide, annuler les classifications périmées, et n'envoyer en série que les paramètres qui diffèrent réellement de l'état courant de la barre (y compris après une sortie de veille où `Smart Mode` repasse à `ON`).
 *   **Isolation des sessions cinéma et des retouches manuelles :** restaurer le profil fixe `cinema` au passage sur une source TV/HDMI/vidéo puis rester passif pendant le film ; suspendre les écritures pour la session musicale en cours lorsqu'une retouche manuelle est détectée après stabilisation.
 *   **Indépendance fournisseur LLM et tolérance aux pannes :** s'appuyer en v1 sur l'action native `ai_task.generate_data` (compatible Ollama local, OpenAI, Anthropic, Google Generative AI, OpenRouter), avec cache persistant `.storage`, déduplication négative en mémoire et comportement passif journalisé en cas d'indisponibilité.
@@ -38,11 +38,11 @@ AutoEqualizer sépare la classification sémantique (catalogue fermé via `ai_ta
 ## Non-Goals
 
 *   **Génération libre de valeurs en dB par un LLM :** le modèle de langage ne calcule jamais de gains en dB ni d'états matériels JBL.
-*   **Pilotage des contrôles sans état ou disruptifs :** aucune écriture en v1 sur `button.*_bass`, `switch.*_nightmode` (`night_mode`), `number.*_audio_sync`, `switch.*_pure_voice`, `select.*_rear_volume`, `select.*_eq_preset` ou le volume général.
-*   **Client HTTP LLM personnalisé en v1 :** aucun client `OpenAICompatClassifier` dédié ni stockage de clé API propre à AutoEqualizer (les fournisseurs cloud et locaux passent par `ai_task.generate_data` ; un client HTTP direct est reporté en v2).
-*   **Export diagnostics dédié (`diagnostics.py`) en v1 :** aucun secret n'étant stocké par AutoEqualizer en v1, le module de diagnostics avec masquage de secrets est reporté en v2.
-*   **Éditeur de courbes multi-profils en Options Flow en v1 :** la v1 embarque les 7 courbes EQ prédéfinies ; l'édition par bande dans l'UI est reportée en v2.
-*   **Enrichissement externe (MusicBrainz / Last.fm / Music Assistant) en v1 :** la v1 utilise uniquement les attributs natifs des `media_player` Home Assistant (`media_album_artist`, `media_artist`, `media_album_name`, `media_title`, `media_content_type`).
+*   **Pilotage des contrôles sans état ou disruptifs :** aucune écriture sur `button.*_bass`, `switch.*_nightmode` (`night_mode`), `number.*_audio_sync`, `switch.*_pure_voice`, `select.*_rear_volume`, `select.*_eq_preset`, `volume`, `feedback_tone`, `deep_sleep`, `sleep_timer`, `broadcast` ou `atmos_level`.
+*   **Client HTTP LLM personnalisé :** aucun client `OpenAICompatClassifier` dédié ni stockage de clé API propre à AutoEqualizer (les fournisseurs cloud et locaux passent par `ai_task.generate_data` ; un client HTTP direct est reporté en v2).
+*   **Export diagnostics dédié (`diagnostics.py`) :** aucun secret n'étant stocké par AutoEqualizer, le module de diagnostics avec masquage de secrets est reporté en v2.
+*   **Éditeur de courbes multi-profils en Options Flow :** les courbes des 3 classes matérielles sont prédéfinies ; l'édition par bande dans l'UI est reportée en v2.
+*   **Enrichissement externe (MusicBrainz / Last.fm / Music Assistant) :** AutoEqualizer utilise uniquement les attributs natifs des `media_player` Home Assistant (`media_album_artist`, `media_artist`, `media_album_name`, `media_title`, `media_series_title`, `media_channel`, `media_playlist`, `app_name`, `media_content_type`).
 *   **Écoute non filtrée de tous les `media_player` :** seules les entités sélectionnées dans le Config Flow ou Options Flow déclenchent l'intégration.
 *   **Traitement audio et synchronisation applicative :** l'analyse audio temps réel (DSP/FFT), ReplayGain, l'égalisation par genre de film et la synchronisation avec l'application mobile JBL One sont hors périmètre.
 *   **Double runtime et multi-marques :** Node-RED est exclu et le support en v1 se limite aux barres JBL pilotées par `SH1FT-W/jbl-bar`.
@@ -97,6 +97,16 @@ AutoEqualizer sépare la classification sémantique (catalogue fermé via `ai_ta
 
 L'intégration `auto_equalizer` (`custom_components/auto_equalizer/`) sépare le domaine métier (Python asynchrone testable sans matériel JBL) de la couche d'intégration Home Assistant :
 
+*   [`__init__.py`](../../custom_components/auto_equalizer/__init__.py) — cycle de vie `ConfigEntry` (`async_setup_entry`, `async_unload_entry`, `async_remove_entry`).
+*   [`const.py`](../../custom_components/auto_equalizer/const.py) — constantes, `EXCLUDED_ENTITY_KEYS`, `DEFAULT_VIDEO_SOURCES`, `CACHE_TAXONOMY_VERSION`, énumérations (`HardwareProfile`, `SemanticProfileId`, `ProfileId`, `ActiveProfile`, `ConfidenceLevel`, `DurableMode`, `DecisionReason`).
+*   [`profiles.py`](../../custom_components/auto_equalizer/profiles.py) — courbes immuables `DEFAULT_PROFILES` (`subwoofer`), `FLAGSHIP_PROFILES` (`flagship`), `COMPACT_PROFILES` (`compact`).
+*   [`trigger.py`](../../custom_components/auto_equalizer/trigger.py) — snapshots anti-jitter, normalisation, stripping URL par champ, clés composites (`album:`/`series:`/`title:`/`channel:`), prédicats audio/vidéo.
+*   [`cache.py`](../../custom_components/auto_equalizer/cache.py) — cache FIFO persistant `.storage` avec `taxonomy_version`.
+*   [`classifier.py`](../../custom_components/auto_equalizer/classifier.py) — client `ai_task.generate_data` orienté portée (`album`/`series`/`track`).
+*   [`adapter_jbl.py`](../../custom_components/auto_equalizer/adapter_jbl.py) — découverte dynamique `entity_registry` et écritures sérialisées protégées par `asyncio.Lock`.
+*   [`coordinator.py`](../../custom_components/auto_equalizer/coordinator.py) — FSM 4 modes durables, réconciliation post-réveil et reprise après `unavailable`/`unknown`.
+*   [`config_flow.py`](../../custom_components/auto_equalizer/config_flow.py), [`switch.py`](../../custom_components/auto_equalizer/switch.py), [`sensor.py`](../../custom_components/auto_equalizer/sensor.py), [`button.py`](../../custom_components/auto_equalizer/button.py) — UI Home Assistant.
+
 ```text
 +-------------------------------------------------------------------------+
 |                    Entrées Home Assistant (Read-only)                   |
@@ -150,51 +160,87 @@ Les clés et paramètres ci-dessous ont été vérifiés dans le dépôt [SH1FT-
 *   `SCAN_INTERVAL = timedelta(seconds=10)` (période de polling du coordinateur `jbl_bar`).
 *   `EQ_SETTLE = 10.0` s : après `setActiveEQ`, `getEQList` ne reflète le nouvel égaliseur qu'au bout d'environ 4 s, et `jbl_bar` ignore les anciennes lectures jusqu'à 10 s.
 *   `SOURCES = {"TV": "TV", "HDMI": "HDMI", "BT": "Bluetooth"}` et `HDMI_INPUTS = ("HDMI1", "HDMI2", "HDMI3")` (normalisés vers `"HDMI"` via `SOURCE_ALIASES`).
-*   `play_medium` est désactivé par défaut (`entity_registry_enabled_default=False`) ; la v1 ne s'y abonne donc pas et s'appuie sur `source` et `audio_format`.
+*   `play_medium` est désactivé par défaut (`entity_registry_enabled_default=False`) ; lorsqu'il est activé par l'utilisateur, AutoEqualizer le découvre, s'y abonne et le préfère à `source` via `read_effective_source()` afin de distinguer les flux réseau (`AIRPLAY`, `CAST`, `SPOTIFY`) des entrées `TV`/`HDMI`.
 
-À partir du seul `device_id` JBL sélectionné dans le Config Flow, `adapter_jbl.py` interroge `entity_registry.async_entries_for_device(registry, device_id, include_disabled_entities=False)` et résout `JblCapabilities` par `(domain, translation_key / suffixe unique_id ancré)` — jamais par `entity_id` codé en dur :
+À partir du seul `device_id` JBL sélectionné dans le Config Flow, [`adapter_jbl.py`](../../custom_components/auto_equalizer/adapter_jbl.py) interroge `entity_registry.async_entries_for_device(registry, device_id, include_disabled_entities=False)` et résout `JblCapabilities` par `(domain, translation_key / suffixe unique_id ancré)` — jamais par `entity_id` codé en dur :
 
 | Champ `JblCapabilities` | Requis ? | Domaine HA | Règle de matching `SH1FT-W/jbl-bar` | Accès | Remarque matérielle |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `eq_bands: dict[int, str]` (×7) | **Oui** | `number` | `translation_key == "eq_band"` et suffixe `unique_id` `_eq_{hz}` pour `hz in (125, 250, 500, 1000, 2000, 4000, 8000)` | L/E | Plage `-12..+12 dB`, pas `0.5`. Écrire une bande bascule `eq_preset` sur `Custom`. |
-| `smart_mode: str` | **Oui** | `switch` | suffixe `unique_id` `_smart_mode` | L/E | Repasse à `ON` à chaque sortie de veille ; écrit en **premier**. |
-| `power: str \| None` | Optionnel | `switch` | suffixe `unique_id` `_power` | Lecture | Si présent et `!= "on"`, aucune écriture (`soundbar_off` ou `soundbar_unavailable`). |
-| `source: str \| None` | Optionnel | `sensor` | suffixe `unique_id` `_source` | Lecture | Signal principal pour le garde Musique vs Film/TV. |
-| `audio_format: str \| None` | Optionnel | `sensor` | suffixe `unique_id` `_audio_format` | Lecture | Ex. `ATMOS`, `DDP`, `DTS`, `6ch`, `PCM`. |
+| `eq_bands: Mapping[int, str]` | **Oui (`>= 1`)** | `number` | `translation_key == "eq_band"` et suffixe `unique_id` `_eq_{hz}` pour `hz in (125, 250, 500, 1000, 2000, 4000, 8000)` | L/E | Plage `-12..+12 dB`, pas `0.5`. Tolérance partielle : seules les bandes lisibles sont écrites (`SOUNDBAR_UNAVAILABLE` uniquement si 0 bande lisible). |
+| `smart_mode: str \| None` | Optionnel | `switch` | suffixe `unique_id` `_smart_mode` ou `translation_key == "smart_mode"` | L/E | Repasse à `ON` à chaque sortie de veille ; activé en **dernier** sur `cinema` (et désactivé en premier sur musique si `sound_mode` absent). |
+| `sound_mode: str \| None` | Optionnel | `select` | suffixe `unique_id` `_sound_mode` ou `translation_key == "sound_mode"` | L/E | Sur musique (`smart_mode=False`), sélectionne l'option `"music"` (casse exacte préservée) au lieu de `switch.turn_off(smart_mode)`. |
+| `power: str \| None` | Optionnel | `switch` | suffixe `unique_id` `_power` ou `translation_key == "power"` | Lecture | Si présent et `!= "on"`, aucune écriture (`soundbar_off` ou `soundbar_unavailable`). |
+| `source: str \| None` | Optionnel | `sensor` | suffixe `unique_id` `_source` ou `translation_key == "source"` | Lecture | Signal de repli pour le garde Musique vs Film/TV. |
+| `play_medium: str \| None` | Optionnel | `sensor` | suffixe `unique_id` `_play_medium` ou `translation_key == "play_medium"` | Lecture | Si activé et disponible, prioritaire sur `source` (`read_effective_source()`). |
+| `audio_format: str \| None` | Optionnel | `sensor` | suffixe `unique_id` `_audio_format` ou `translation_key == "audio_format"` | Lecture | Ex. `ATMOS`, `DDP`, `DTS`, `6ch`, `PCM`. |
 | `media_player: str \| None` | Optionnel | `media_player` | première entité `media_player` active sur le même `device_id` | Pré-remplissage | Pré-remplit l'étape 2 du Config Flow (liste vide si absent). |
 
-**Entités `SH1FT-W/jbl-bar` exclues en v1 :** `audio_sync` (`number`), `bass` (`button`, sans état), `night_mode` / `object_id` `nightmode` (`switch`, coupe la barre principale et le caisson), `pure_voice` (`switch`), `rear_volume` (`select`, indisponible lorsque docké) et `eq_preset` (`select`, ne jamais écrire après les bandes). Toute entité correspondant à `EXCLUDED_ENTITY_KEYS` (par suffixe `unique_id`, `translation_key` ou `object_id`) est ignorée lors de la découverte.
+**Entités `SH1FT-W/jbl-bar` exclues (`EXCLUDED_ENTITY_KEYS`) :** `audio_sync`, `bass`, `night_mode`, `nightmode`, `pure_voice`, `rear_volume`, `eq_preset`, `volume`, `feedback_tone`, `deep_sleep`, `sleep_timer`, `broadcast` et `atmos_level`. Toute entité correspondant à l'une de ces 13 clés (par suffixe `unique_id`, `translation_key` ou `object_id`) est ignorée lors de la découverte.
 
-**Comportement dégradé si une entité optionnelle est absente :** `power is None` suppose la barre allumée ; `source is None` ne bloque pas `is_music_eligible` (seul `audio_format` multicanal détecte alors les films, la TV PCM stéréo n'est pas détectée). Avant toute conversion numérique ou booléenne, les états `None`, `"unknown"` et `"unavailable"` sont rejetés (`soundbar_unavailable`).
+**Comportement dégradé si une entité optionnelle est absente :** `power is None` suppose la barre allumée ; `play_medium is None` retombe sur `source` ; `source is None` ne bloque pas `is_music_eligible` (seul `audio_format` multicanal détecte alors les films) ; `smart_mode is None` applique uniquement les bandes EQ (et `sound_mode` s'il est présent). Avant toute conversion numérique ou booléenne, les états `None`, `"unknown"` et `"unavailable"` sont rejetés (`soundbar_unavailable` si aucune bande EQ lisible ou si `sound_mode`/`smart_mode` requis est illisible).
 
 **Ordre d'écriture sérialisé, verrou matériel et convergence par valeur :**
 
 1.  Acquérir le verrou dédié `asyncio.Lock` de l'adaptateur (empêche tout chevauchement entre un appel musique et une restauration `cinema`).
 2.  Vérifier `power` (si présent : `"off"` → `soundbar_off`, `"unknown"`/`"unavailable"` → `soundbar_unavailable`).
-3.  Calculer le différentiel contre les états HA courants (`smart_mode` différent ou `|cible - actuel| >= 0.5 dB` dans l'ordre croissant `125..8000 Hz`).
+3.  Calculer le différentiel contre les états HA courants (`sound_mode` / `smart_mode` différent ou `|cible - actuel| >= 0.5 dB` dans l'ordre croissant `125..8000 Hz`).
 4.  Si le différentiel est vide, sortir sans écriture : `cache_hit_noop` si la classification venait du cache, sinon `no_diff_noop`.
 5.  Si `dry_run` est activé, journaliser le différentiel prévu et sortir (`dry_run_would_apply`), sans armer `expected_profile`.
 6.  Sinon, dans un bloc `try / finally` :
-    *   exécuter chaque appel `hass.services.async_call(..., blocking=True)` en série (`smart_mode` en premier, puis bandes EQ par ordre croissant) avec `asyncio.sleep(0.2)` uniquement **entre** deux appels consécutifs (aucune pause après le dernier appel), en vérifiant `generation_id` avant chaque appel ;
+    *   exécuter chaque appel `hass.services.async_call(..., blocking=True)` en série avec `asyncio.sleep(0.2)` uniquement **entre** deux appels consécutifs (aucune pause après le dernier appel), en vérifiant `generation_id` avant chaque appel :
+        *   **Musique (`smart_mode=False`)** : `sound_mode="music"` (ou `smart_mode=False`) en **premier**, puis bandes EQ par ordre croissant ;
+        *   **Cinéma (`smart_mode=True`)** : remise à `0.0 dB` des bandes EQ en **premier**, puis `switch.turn_on(smart_mode)` en **dernier** (`_execute_diff()`).
     *   si au moins une écriture a été émise avant fin normale, annulation (`CancelledError`) ou erreur, armer dans `finally` `settle_until = now + 22.0 s` (`ECHO_SETTLE_S = 22.0`, soit `EQ_SETTLE 10 s + SCAN_INTERVAL 10 s + 2 s` de marge) ;
     *   sur succès complet : `expected_profile = target_profile` et `active_profile = target_profile.profile_id` ;
     *   sur erreur en cours de séquence d'écriture : interrompre la séquence, journaliser l'erreur et passer `active_profile = "unconverged"` (et pour la restauration du profil `cinema`, effectuer au plus **1** nouvelle tentative après `1.5 s` en cas d'erreur transitoire).
 
-### 3. Catalogue fermé de 5 profils musicaux et courbes EQ prédéfinies
+### 3. Catalogue fermé de 7 profils audio actifs (9 profils) et 3 classes matérielles
 
-Le LLM ne produit jamais de gains en dB. Il classe vers l'énumération fermée `SemanticProfileId` (`classical_orchestral`, `jazz_acoustic`, `vocal_spoken`, `rock_pop`, `electronic_bass`, `neutral`, `unknown`). Le catalogue interne `DEFAULT_PROFILES` est indexé par `ProfileId` (les 5 profils musicaux + `neutral` + `cinema`). Les courbes EQ prédéfinies appliquent une atténuation dans le grave là où nécessaire et plafonnent tout gain positif à `+3.0 dB` (par pas de `0.5 dB`) afin de limiter le risque d'écrêtage DSP :
+Le LLM ne produit jamais de gains en dB. Il classe vers l'énumération fermée `SemanticProfileId` (`classical_orchestral`, `jazz_acoustic`, `pop_vocal`, `rock_metal`, `hip_hop_urban`, `electronic_bass`, `vocal_spoken`, `neutral`, `unknown`). [`profiles.py`](../../custom_components/auto_equalizer/profiles.py) expose 3 tables immuables indexées par `ProfileId` (les 7 profils actifs + `neutral` + `cinema`) selon `HardwareProfile`, avec gain positif plafonné à `+3.0 dB` (pas `0.5 dB`) et distance L1 pairwise `>= 2.5 dB` entre profils actifs :
 
-| `ProfileId` | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz | Objectif fréquentiel |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `classical_orchestral` | `False` | `-3.5` | `-1.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` | Atténuation des graves (`125–250 Hz`) pour contenir les timbales ; clarté `2–8 kHz`. |
-| `jazz_acoustic` | `False` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+1.0` | `+0.5` | `0.0` | Bas-grave contenu (`125 Hz`) et présence médium (`500 Hz–2 kHz`) pour cordes et cuivres. |
-| `vocal_spoken` | `False` | `-4.0` | `-2.0` | `+0.5` | `+2.0` | `+2.0` | `+0.5` | `-0.5` | Coupure bas-grave (`125–250 Hz`) et mise en avant vocale (`1–2 kHz`). |
-| `rock_pop` | `False` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+1.5` | `+1.0` | Légère retenue du caisson (`125 Hz`) et définition `2–8 kHz`. |
-| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-0.5` | `0.0` | `+0.5` | `+1.5` | `+1.5` | Sous-grave soutenu (`125 Hz`), creux bas-médium (`250 Hz`) et attaque `4–8 kHz`. |
-| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | Référence plate sans spatialisation `Smart Mode`. |
-| `cinema` *(fixe)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | Profil restauré au basculement vers une source TV/HDMI/vidéo. |
+#### `DEFAULT_PROFILES` (`HardwareProfile.SUBWOOFER` — caisson 10" : Bar 500/700/800/1000 MK1 & MK2, Bar 1300 MK1)
 
-`SemanticProfileId.UNKNOWN` est exclu de `DEFAULT_PROFILES` : il laisse la barre intacte (`low_confidence_noop`) et n'est jamais écrit en cache persistant.
+| `ProfileId` | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `classical_orchestral` | `False` | `-3.0` | `-1.5` | `0.0` | `+0.5` | `+0.5` | `+0.5` | `+1.5` |
+| `jazz_acoustic` | `False` | `-1.0` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `pop_vocal` | `False` | `0.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `rock_metal` | `False` | `+0.5` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+1.0` |
+| `hip_hop_urban` | `False` | `+1.0` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.5` |
+| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+1.0` | `+1.5` |
+| `vocal_spoken` | `False` | `-4.0` | `-2.5` | `0.0` | `+1.5` | `+2.0` | `+0.5` | `-1.0` |
+| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| `cinema` *(fixe)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+
+#### `FLAGSHIP_PROFILES` (`HardwareProfile.FLAGSHIP` — caisson 12" / double 8" + multi-tweeters : Bar 1300 MK2, Bar 1300X)
+
+| `ProfileId` | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `classical_orchestral` | `False` | `-3.5` | `-1.5` | `0.0` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `jazz_acoustic` | `False` | `-1.5` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+0.5` |
+| `pop_vocal` | `False` | `-0.5` | `-1.0` | `0.0` | `+0.5` | `+1.0` | `0.0` | `+1.0` |
+| `rock_metal` | `False` | `0.0` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+0.5` |
+| `hip_hop_urban` | `False` | `+0.5` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `electronic_bass` | `False` | `+1.0` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `+1.0` |
+| `vocal_spoken` | `False` | `-4.5` | `-2.5` | `0.0` | `+1.5` | `+2.0` | `0.0` | `-1.0` |
+| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| `cinema` *(fixe)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+
+#### `COMPACT_PROFILES` (`HardwareProfile.COMPACT` — compacte sans caisson : Bar 300 MK1 & MK2)
+
+| `ProfileId` | `smart_mode` | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `classical_orchestral` | `False` | `-1.5` | `-1.0` | `0.0` | `+0.5` | `+0.5` | `+0.5` | `+1.5` |
+| `jazz_acoustic` | `False` | `0.0` | `-0.5` | `+0.5` | `+0.5` | `+0.5` | `0.0` | `+1.0` |
+| `pop_vocal` | `False` | `+0.5` | `-1.0` | `0.0` | `+0.5` | `+1.0` | `+0.5` | `+1.0` |
+| `rock_metal` | `False` | `+1.0` | `-1.0` | `-0.5` | `0.0` | `+0.5` | `-0.5` | `+1.0` |
+| `hip_hop_urban` | `False` | `+1.5` | `-1.5` | `-0.5` | `+0.5` | `+1.0` | `+0.5` | `+1.5` |
+| `electronic_bass` | `False` | `+1.5` | `-1.5` | `-1.0` | `-0.5` | `0.0` | `+1.0` | `+1.5` |
+| `vocal_spoken` | `False` | `-2.5` | `-1.5` | `0.0` | `+1.5` | `+2.0` | `+0.5` | `-1.0` |
+| `neutral` | `False` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| `cinema` *(fixe)* | `True` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+
+`SemanticProfileId.UNKNOWN` est exclu des 3 tables : il laisse la barre intacte (`low_confidence_noop`) et n'est jamais écrit en cache persistant. `vocal_spoken` est réservé strictement à la voix parlée / podcasts (les ballades chantées vont vers `pop_vocal` / `jazz_acoustic`).
 
 ### 4. Machine à états (4 modes durables) et garde Musique vs Film/TV
 
@@ -225,17 +271,19 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
 | Mode courant | Événement | Action | Mode suivant |
 | :--- | :--- | :--- | :--- |
 | `IDLE` | Lecture musicale éligible | Lancer tâche décisionnelle (coalesce → cache/`ai_task`), appliquer diff si valide | `MUSIC_ACTIVE` (ou reste `IDLE` si `unknown`/erreur) |
-| `IDLE` | Source vidéo/TV détectée | Aucune écriture (aucune session musicale active), raison `movie_guard_active` | `MOVIE_PASSIVE` |
+| `IDLE` | Source vidéo/TV détectée | Si `CONF_RESTORE_CINEMA = True`, appliquer profil `cinema` (remet à `0.0 dB` les bandes EQ résiduelles même si `smart_mode` est déjà `ON`, 0 écriture si déjà aligné), raison `movie_guard_active` | `MOVIE_PASSIVE` |
 | `MUSIC_ACTIVE` | Nouvelle piste/album musical éligible | Annuler tâche décisionnelle (`generation_id + 1`), évaluer cache/`ai_task`, appliquer diff | `MUSIC_ACTIVE` |
-| `MUSIC_ACTIVE` | `power: off -> on` (sortie de veille) | Ouvrir grâce `POST_WAKE_GRACE_S = 5 s` (bloque `MANUAL_OVERRIDE`), planifier réconciliation du diff `expected_profile` à `t + 5 s` si lecture active | `MUSIC_ACTIVE` |
-| `MUSIC_ACTIVE` | Delta sur `smart_mode`/EQ avec `now >= settle_until`, `dry_run = off`, `active_profile != "unconverged"`, `power == "on"` et hors grâce post-réveil, divergeant de `expected_profile` (`>= 0.5 dB` ou bool différent) | Annuler tâche décisionnelle, raison `manual_override_active` | `MANUAL_OVERRIDE` |
-| `MUSIC_ACTIVE` | Source vidéo/TV détectée (après grâce `10 s` si le dernier lecteur actif est dans `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` et vient de passer en pause) | Annuler tâche décisionnelle ; si `CONF_RESTORE_CINEMA = True`, appliquer profil `cinema` (1 retry à `1.5 s` sur erreur transitoire) ; raison `movie_guard_active` | `MOVIE_PASSIVE` |
+| `MUSIC_ACTIVE` | `power: off -> on` (sortie de veille) ou récupération `unavailable`/`unknown -> valid` | Ouvrir grâce `POST_WAKE_GRACE_S = 5 s` (bloque `MANUAL_OVERRIDE`), planifier réconciliation du diff `expected_profile` à `t + 5 s` si lecture active (`_maybe_schedule_unconverged_recovery`) | `MUSIC_ACTIVE` |
+| `MUSIC_ACTIVE` | Delta sur `smart_mode`/`sound_mode`/EQ avec `now >= settle_until`, `dry_run = off`, `active_profile != "unconverged"`, `power == "on"` et hors grâce post-réveil, divergeant de `expected_profile` (`>= 0.5 dB` ou mode différent) | Annuler tâche décisionnelle et `_wake_reconcile_handle`, raison `manual_override_active` | `MANUAL_OVERRIDE` |
+| `MUSIC_ACTIVE` | Source vidéo/TV détectée (après grâce `10 s` si le dernier lecteur actif est dans `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` et vient de passer en pause) | Annuler tâche décisionnelle ; si `CONF_RESTORE_CINEMA = True`, appliquer profil `cinema` (EQ `0.0 dB` puis `smart_mode=on`, 1 retry à `1.5 s` sur erreur transitoire) ; raison `movie_guard_active` | `MOVIE_PASSIVE` |
 | `MUSIC_ACTIVE` | Arrêt/pause/veille `>= 300 s` | Effacer `expected_profile` et la session active (aucune écriture) | `IDLE` |
 | `MANUAL_OVERRIDE` | Source vidéo/TV détectée | Si `CONF_RESTORE_CINEMA = True`, appliquer profil `cinema` ; raison `movie_guard_active` | `MOVIE_PASSIVE` |
 | `MANUAL_OVERRIDE` | Arrêt/pause/veille `>= 300 s`, entrée non-vidéo sans lecture active, ou `button.reset_override` | Effacer verrou manuel ; sur `button.reset_override` avec musique active, réévaluer immédiatement | `IDLE` (ou `MUSIC_ACTIVE` si musique active) |
 | `MOVIE_PASSIVE` | Lecture musicale éligible (sortie de source vidéo) | Lancer évaluation musicale (cache/`ai_task`) | `MUSIC_ACTIVE` si profil appliqué, sinon `IDLE` |
+| `MOVIE_PASSIVE` | Récupération `unavailable`/`unknown -> valid` lorsque `active_profile == "unconverged"` et `restore_cinema = True` | Réessayer `_restore_cinema_profile()` (`_maybe_schedule_unconverged_recovery`) | `MOVIE_PASSIVE` |
 | `MOVIE_PASSIVE` | `power == off` ou entrée non-vidéo sans musique | Aucune écriture | `IDLE` |
-| **Tout mode** | `switch.enabled` basculé sur `OFF` | Annuler tâche décisionnelle et timer inactivité, aucune écriture, raison `disabled_noop` | `IDLE` |
+| **Tout mode** | `switch.enabled` basculé sur `OFF` | Annuler tâche décisionnelle et timers, aucune écriture, raison `disabled_noop` | `IDLE` |
+| `IDLE` | `switch.enabled` basculé sur `ON` | Réinitialiser `DISABLED_NOOP` → `NO_DIFF_NOOP` ; si une lecture audio éligible est active, planifier immédiatement `_schedule_music_decision(eligible, immediate=True)` | `MUSIC_ACTIVE` si profil appliqué, sinon `IDLE` |
 | **Démarrage HA** | `async_setup_entry` | Initialiser `last_snapshots` sans écriture ; attente de la prochaine transition d'état | `IDLE` |
 
 **Comportement en `unconverged` et `dry_run` :**
@@ -243,14 +291,14 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
 *   **`unconverged` :** si une écriture musicale échoue en cours de séquence, le mode reste `MUSIC_ACTIVE` mais `active_profile` passe à `"unconverged"` (raison `write_error_unconverged`) et la détection `MANUAL_OVERRIDE` est suspendue jusqu'à la prochaine convergence réussie (au morceau suivant ou sur réapparition `unavailable -> available`). Si la restauration `cinema` échoue après ses 2 tentatives, le mode passe tout de même à `MOVIE_PASSIVE` avec `active_profile = "unconverged"` et `last_error` renseigné.
 *   **`dry_run = on` :** les classifications et mises en cache s'exécutent normalement, le diff est calculé et journalisé (`dry_run_would_apply`), `mode` et `active_profile` reflètent la décision simulée pour l'observation du rollout, **aucune** écriture n'est envoyée à la barre, `expected_profile` n'est jamais armé et la détection `MANUAL_OVERRIDE` est désactivée.
 
-**Prédicats de garde (`trigger.py`) et réconciliation push/poll :**
+**Prédicats de garde ([`trigger.py`](../../custom_components/auto_equalizer/trigger.py)) et réconciliation push/poll :**
 
-*   Le coordinateur s'abonne aux événements `state_changed` des `media_player` configurés et des entités JBL (`power`, `source`, `audio_format`, `smart_mode`, 7 bandes EQ) afin de réconcilier l'état malgré le décalage entre événements push des lecteurs et polling de `SH1FT-W/jbl-bar`.
-*   **Appareil vidéo partagé :** un `media_player` est considéré comme partagé s'il figure dans `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` **ou** si son attribut `device_class == "tv"`. Un lecteur partagé doit impérativement exposer `media_content_type == "music"` pour être éligible ; un lecteur dédié peut avoir `media_content_type` égal à `"music"` ou vide (`None`/`""`).
-*   **`select_active_music_player` :** parcourt `CONF_SOURCE_MEDIA_PLAYERS` dans l'ordre configuré et retourne le premier lecteur en état `playing` satisfaisant la règle de `media_content_type` ci-dessus (ignore les lecteurs en train de lire de la vidéo).
-*   **`is_music_eligible` :** un lecteur actif est retourné par `select_active_music_player`, **et** (`source` normalisé par `strip().casefold()` n'appartient pas à `CONF_VIDEO_SOURCES`, **ou** ce lecteur appartient à `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES`).
+*   Le coordinateur s'abonne aux événements `state_changed` des `media_player` configurés et des entités JBL (`power`, `source`, `play_medium` si activé, `audio_format`, `smart_mode`, `sound_mode` si présent, bandes EQ) afin de réconcilier l'état malgré le décalage entre événements push des lecteurs et polling de `SH1FT-W/jbl-bar`.
+*   **`is_audio_content_type` :** un lecteur avec `device_class == "tv"` doit exposer `media_content_type` dans `TV_AUDIO_CONTENT_TYPES = {"music", "podcast"}` ; un lecteur non-TV accepte `None`, `""` ou `SPEAKER_AUDIO_CONTENT_TYPES = {"music", "podcast", "audiobook", "radio", "track", "album", "playlist"}` (même s'il figure dans `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES`).
+*   **`select_active_music_player` :** parcourt `CONF_SOURCE_MEDIA_PLAYERS` dans l'ordre configuré et retourne le premier lecteur en état `playing` satisfaisant `is_audio_content_type` (ignore les lecteurs en train de lire de la vidéo).
+*   **`is_music_eligible` :** un lecteur actif est retourné par `select_active_music_player`, **et** (`effective_source` normalisé par `strip().casefold()` n'appartient pas à `CONF_VIDEO_SOURCES`, **ou** ce lecteur appartient à `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES`).
 *   **`is_video_source` :**
-    *   si `source` normalisé appartient à `CONF_VIDEO_SOURCES` : vrai dès qu'aucun lecteur de `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` n'est en `playing` avec `media_content_type == "music"` (empêche un lecteur musical d'une autre source de bloquer la restauration `cinema`) ;
+    *   si `effective_source` normalisé appartient à `CONF_VIDEO_SOURCES` : vrai dès qu'aucun lecteur de `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` n'est en `playing` avec un `media_content_type` audio valide ;
     *   sinon : vrai si aucun lecteur éligible n'est en `playing` **et** `audio_format` (insensible à la casse) contient l'un des jetons `("atmos", "ddp", "dts", "6ch")`.
 
 ### 5. Classification `ai_task.generate_data`, cache persistant et temporisation
@@ -264,7 +312,7 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
           "profile_id": {
             "description": "Most suitable acoustic profile for the track",
             "required": true,
-            "selector": {"select": {"options": ["classical_orchestral", "jazz_acoustic", "vocal_spoken", "rock_pop", "electronic_bass", "neutral", "unknown"]}}
+            "selector": {"select": {"options": ["classical_orchestral", "jazz_acoustic", "pop_vocal", "rock_metal", "hip_hop_urban", "electronic_bass", "vocal_spoken", "neutral", "unknown"]}}
           },
           "confidence": {
             "description": "Classification confidence level",
@@ -274,37 +322,43 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
         }
         ```
     *   **Enveloppe de réponse :** `hass.services.async_call(..., return_response=True)` retourne `{"conversation_id": str, "data": {"profile_id": str, "confidence": str}}`. `AiTaskClassifier` lit `response["data"]` et valide les deux champs contre `SemanticProfileId` et `ConfidenceLevel`. *(Note : `ai_task.generate_data` ne prend pas de paramètre `temperature` ; celle-ci est réglée côté intégration fournisseur dans HA.)*
-    *   **Prompt et sécurisation des métadonnées :** les chaînes brutes nettoyées (espaces normalisés, tronquées à `200` caractères par champ) sont sérialisées en JSON (`json.dumps(..., ensure_ascii=False)`) à l'intérieur d'un bloc `<metadata>...</metadata>` (évitant toute rupture de balise XML) avec une consigne concise décrivant les 5 profils musicaux + `neutral` + `unknown`.
+    *   **Prompt et sécurisation des métadonnées ([`classifier.py`](../../custom_components/auto_equalizer/classifier.py)) :** les chaînes brutes nettoyées (espaces normalisés, tronquées à `200` caractères par champ) sont sérialisées en JSON (`json.dumps(..., ensure_ascii=False)`, `<`/`>` échappés en `\u003c`/`\u003e`) à l'intérieur d'un bloc `<metadata>...</metadata>`. Le payload inclut `"scope"` (`"album"`, `"series"`, ou `"track"`), les champs de base (`album_artist`, `artist`, `album`, `title`) et tout champ contextuel non vide (`series_title`, `channel`, `playlist`, `app_name`, `content_type`), avec des règles explicites de portée (un titre `"Intro"`/`"Interlude"`/`"Skit"` ne doit pas biaiser un album), de distinction `vocal_spoken` (voix parlée uniquement) et de confiance (`high`/`medium`/`ambiguous`, `unknown` plutôt que `neutral` en cas d'incertitude).
     *   **Politique de confiance et erreurs :**
-        *   `(profile_id in {5 musicaux, neutral}, confidence in {"high", "medium"})` → **appliquer et mettre en cache** (`consecutive_errors = 0`).
+        *   `(profile_id in {7 actifs, neutral}, confidence in {"high", "medium"})` → **appliquer et mettre en cache** (`consecutive_errors = 0`).
         *   `(profile_id == "unknown", toute confiance)` ou `(tout profil, confidence == "ambiguous")` → **ne pas appliquer, ne pas mettre en cache persistant**, enregistrer la clé dans une **déduplication négative bornée en mémoire** (200 clés max, vidée sur `button.invalidate_cache` ou redémarrage) pour éviter les appels répétés sur un flux ambigu (`low_confidence_noop`, `consecutive_errors = 0`).
         *   Exceptions `(TimeoutError, HomeAssistantError, ServiceNotFound, vol.Invalid, KeyError, TypeError, ValueError)` ou payload invalide → `api_error_noop`, incrément de `consecutive_errors` ; après `3` erreurs consécutives, armement de `cooldown_until` exponentiel (`60 s`, `120 s`, ..., max `900 s`, raison `api_error_noop` pendant le cooldown).
-*   **Cache persistant (`.storage/auto_equalizer_cache_{entry_id}` via `homeassistant.helpers.storage.Store`) :**
-    *   Isolé par `entry.entry_id` pour prévenir toute course multi-entrées (`STORAGE_VERSION = 1`).
-    *   **Normalisation (`trigger.py`) :** Unicode NFKC, `casefold`, espaces réduits, troncature à `200` caractères par composante. `EDITION_SUFFIX_RE` s'applique uniquement sur `album` (retire `remaster|deluxe|anniversary|expanded|edition` sans retirer `live` ni `mono` afin de ne pas fusionner un enregistrement studio et un concert). Tout titre ou album correspondant à `OPAQUE_STREAM_RE` (`^(https?|rtsp)://`) est rejeté (`low_confidence_noop`).
+*   **Cache persistant (`.storage/auto_equalizer_cache_{entry_id}` via [`cache.py`](../../custom_components/auto_equalizer/cache.py) et `homeassistant.helpers.storage.Store`) :**
+    *   Isolé par `entry.entry_id` pour prévenir toute course multi-entrées (`STORAGE_VERSION = 1`, `CACHE_TAXONOMY_VERSION = 2`).
+    *   **Migration de taxonomie :** si `data.get("taxonomy_version") != CACHE_TAXONOMY_VERSION`, le cache obsolète est réinitialisé à vide, marqué `_dirty = True` et reprogrammé via `async_delay_save`.
+    *   **Normalisation ([`trigger.py`](../../custom_components/auto_equalizer/trigger.py)) :** Unicode NFKC, `casefold`, espaces réduits, troncature à `200` caractères par composante. `EDITION_SUFFIX_RE` s'applique uniquement sur `album` (retire `remaster|deluxe|anniversary|expanded|edition` sans retirer `live` ni `mono`). `_strip_opaque_url()` neutralise par champ toute URL brute correspondant à `OPAQUE_STREAM_RE` (`^(https?|rtsp)://`) ; l'entrée n'est marquée `is_opaque` que si aucune identité propre ne subsiste parmi `(title, album, series_title, channel)`.
     *   **Clé composite string (compatible JSON) :**
-        *   Pour une clé album : `album_artist_eff = album_artist or artist`. Si `album` est non vide, `album not in GENERIC_ALBUM_BLACKLIST`, `album_artist_eff` non vide et `album_artist_eff not in COMPILATION_ARTISTS` → clé album `(album_artist_eff, album)`.
-        *   Sinon (single, album générique ou compilation `Various Artists`) : `track_artist_eff = artist` (hors `COMPILATION_ARTISTS`, sinon vide). Si `track_artist_eff` **et** `title` sont non vides → clé piste `(track_artist_eff, title)`. Si aucun artiste exploitable n'est présent, la piste peut être classée par `ai_task` sans être écrite en cache persistant (évite les collisions cross-genres sur des titres génériques).
-    *   **Limitation des écritures flash/SD :** chaque entrée stocke `{"profile_id": str, "created_at": str (ISO UTC)}`. Capacité bornée à `5 000` entrées (éviction FIFO des plus anciennes ; aucun TTL arbitraire, la mise à jour d'une entrée la déplace en fin de file). Aucune écriture disque sur cache hit ; sur `set`/`invalidate`, mise à jour d'un drapeau `_dirty = True` et appel à `self._store.async_delay_save(self._serialize, CACHE_SAVE_DELAY_S)` (`30 s`). `async_flush()` n'appelle `await self._store.async_save(self._serialize())` que si `_dirty` est vrai. En cas de JSON corrompu au chargement (`(json.JSONDecodeError, OSError, ValueError, TypeError)` ou schéma invalide), journalisation d'un avertissement et réinitialisation d'un dictionnaire vide.
+        1. `content_type == "podcast"` avec `series_title` ou `album` hors `GENERIC_ALBUM_BLACKLIST` → `series:{podcast_show}` (`scope="series"`).
+        2. `album` valide et `album_artist_eff` (`album_artist or artist`) hors `COMPILATION_ARTISTS` → `album:{album_artist_eff}\x1f{album}` (`scope="album"`).
+        3. `series_title` hors `GENERIC_ALBUM_BLACKLIST` → `series:{norm_series}` (`scope="series"`).
+        4. `artist` hors `COMPILATION_ARTISTS` et `title` non vide → `title:{track_artist_eff}\x1f{norm_title}` (`scope="track"`).
+        5. `channel` non vide hors `GENERIC_ALBUM_BLACKLIST` → `channel:{norm_channel}\x1f{norm_title}` ou `channel:{norm_channel}` (`scope="track"`).
+        6. Sinon `None` (classifiable mais non écrit en cache persistant).
+    *   **Limitation des écritures flash/SD :** payload `{"taxonomy_version": 2, "entries": {key_str: {"profile_id": str, "created_at": str (ISO UTC)}}}`. Capacité bornée à `5 000` entrées (éviction FIFO des plus anciennes ; la mise à jour d'une entrée la déplace en fin de file). Aucune écriture disque sur cache hit ; sur `set`/`invalidate`, `_dirty = True` et `self._store.async_delay_save(self._serialize, CACHE_SAVE_DELAY_S)` (`30 s`). `async_flush()` n'appelle `await self._store.async_save(self._serialize())` que si `_dirty` est vrai. En cas de JSON corrompu au chargement, journalisation d'un avertissement et réinitialisation à vide. `async_remove_entry()` supprime le fichier de stockage lors de la suppression de l'entrée de configuration.
 *   **Temporisation anti-zapping linéaire :** tout changement de `PlayerSnapshot` éligible attend d'abord `DEBOUNCE_COALESCE_S = 2.0 s` (coalescing des mises à jour séparées `media_title` / `media_album_name`), puis interroge le cache (et la déduplication négative). Sur cache hit, application immédiate ; sur cache miss, attente du complément `max(0, CONF_DEBOUNCE_MISS_S - 2.0)` (défaut `4.0 s`, total `6.0 s`) avant d'appeler `ai_task.generate_data`.
 
 ### 6. Configuration (`ConfigEntry` / Config Flow / Options Flow) et entités exposées
 
 *   **`ConfigEntry` (`VERSION = 1`, `unique_id = jbl_device_id`, `entry.runtime_data: AutoEqualizerCoordinator`) :**
     *   **Config Flow en 2 étapes :**
-        1.  `step_id = "user"` : `CONF_JBL_DEVICE_ID` via `DeviceSelector(DeviceSelectorConfig(filter=DeviceFilterSelectorConfig(integration="jbl_bar")))`. Valide la présence des 7 bandes EQ (`missing_eq_bands`) et de `smart_mode` (`missing_smart_mode`), puis appelle `async_set_unique_id(device_id)` + `_abort_if_unique_id_configured()` (clé `config.abort.already_configured`).
-        2.  `step_id = "sources"` : `CONF_SOURCE_MEDIA_PLAYERS` via `EntitySelector(EntitySelectorConfig(domain="media_player", multiple=True))` (pré-rempli avec `capabilities.media_player` s'il existe, validation non vide `no_media_player_selected`) et `CONF_AI_TASK_ENTITY_ID` via `EntitySelector(EntitySelectorConfig(domain="ai_task"))`. Crée l'entrée avec titre `"AutoEqualizer ({device_name})"` et initialise `entry.options` avec les valeurs par défaut.
-    *   **Options Flow (`OptionsFlowWithReload`, sans `__init__` personnalisé et sans `entry.add_update_listener` dans `__init__.py`) :**
+        1.  `step_id = "user"` : `CONF_JBL_DEVICE_ID` via `DeviceSelector(DeviceSelectorConfig(filter=DeviceFilterSelectorConfig(integration="jbl_bar")))`. Valide la présence d'au moins une bande EQ (`missing_eq_bands` ; `smart_mode` est optionnel), puis appelle `async_set_unique_id(device_id)` + `_abort_if_unique_id_configured()` (clé `config.abort.already_configured`).
+        2.  `step_id = "sources"` : `CONF_SOURCE_MEDIA_PLAYERS` via `EntitySelector(EntitySelectorConfig(domain="media_player", multiple=True))` (pré-rempli avec `capabilities.media_player` s'il existe, validation non vide `no_media_player_selected`), `CONF_AI_TASK_ENTITY_ID` via `EntitySelector(EntitySelectorConfig(domain="ai_task"))` et `CONF_HARDWARE_PROFILE` (`SelectSelector`, pré-rempli via `_suggest_hardware_profile(device.model, device.name)`). Crée l'entrée avec titre `"AutoEqualizer ({device_name})"` et initialise `entry.options` avec les valeurs par défaut.
+    *   **Options Flow (`OptionsFlowWithReload`, sans `__init__` personnalisé et sans `entry.add_update_listener` dans [`__init__.py`](../../custom_components/auto_equalizer/__init__.py)) :**
         *   `CONF_SOURCE_MEDIA_PLAYERS` (`EntitySelector(EntitySelectorConfig(domain="media_player", multiple=True))`, non vide) — permet d'ajouter/modifier un lecteur sans recréer l'entrée.
         *   `CONF_AI_TASK_ENTITY_ID` (`EntitySelector(EntitySelectorConfig(domain="ai_task"))`) — permet de basculer cloud ↔ Ollama local sans recréer l'entrée.
         *   `CONF_DEBOUNCE_MISS_S` (`NumberSelector(NumberSelectorConfig(min=2, max=30, step=1, mode=NumberSelectorMode.BOX))` + `vol.Coerce(int)`, défaut `6`).
         *   `CONF_RESTORE_CINEMA` (`BooleanSelector()`, défaut `True`).
-        *   `CONF_VIDEO_SOURCES` (`SelectSelector(SelectSelectorConfig(options=list(DEFAULT_VIDEO_SOURCES), multiple=True, custom_value=True))`, défaut `["TV", "HDMI", "HDMI1", "HDMI2", "HDMI3", "OPTICAL"]`).
+        *   `CONF_VIDEO_SOURCES` (`SelectSelector(SelectSelectorConfig(options=list(DEFAULT_VIDEO_SOURCES), multiple=True, custom_value=True))`, défaut `["TV", "HDMI", "HDMI1", "HDMI2", "HDMI3", "HDMI_1", "HDMI_2", "HDMI_3", "OPTICAL"]`).
         *   `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` (`EntitySelector(EntitySelectorConfig(domain="media_player", multiple=True))`, défaut `[]`).
+        *   `CONF_HARDWARE_PROFILE` (`SelectSelector`, options `["subwoofer", "flagship", "compact"]`, défaut `"subwoofer"`).
 *   **Entités exposées** (toutes avec `has_entity_name = True`, `should_poll = False`, `unique_id = f"{entry.entry_id}_{key}"`, notifications via `homeassistant.helpers.dispatcher`, rattachées à `DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="AutoEqualizer", entry_type=DeviceEntryType.SERVICE)`) :
     *   `switch` (`translation_key = "enabled"`, `RestoreEntity`, défaut `True`) : interrupteur maître.
     *   `switch` (`translation_key = "dry_run"`, `RestoreEntity`, `EntityCategory.CONFIG`, défaut `True` à l'installation, source de vérité unique) : simulation journalisée sans écriture.
-    *   `sensor` (`translation_key = "active_profile"`, `SensorDeviceClass.ENUM`, `_attr_options = [5 profils musicaux, "neutral", "cinema", "unconverged", "none"]`, valeur initiale `"none"`).
+    *   `sensor` (`translation_key = "active_profile"`, `SensorDeviceClass.ENUM`, `_attr_options = [7 profils actifs, "neutral", "cinema", "unconverged", "none"]`, valeur initiale `"none"`).
     *   `sensor` (`translation_key = "mode"`, `SensorDeviceClass.ENUM`, `_attr_options = ["idle", "music_active", "movie_passive", "manual_override"]`) avec `_unrecorded_attributes = frozenset({"last_decision_reason", "last_source", "last_latency_ms", "cache_hits", "last_error"})` afin de ne pas générer d'écritures Recorder à chaque piste. `last_error` est réinitialisé à `None` au prochain succès.
     *   `button` (`translation_key = "reset_override"`, `EntityCategory.CONFIG`) : efface `MANUAL_OVERRIDE` et réévalue immédiatement si de la musique joue.
     *   `button` (`translation_key = "invalidate_cache"`, `EntityCategory.CONFIG`) : supprime l'entrée du morceau/album courant (cache persistant + déduplication négative) et réévalue s'il est en lecture active (no-op journalisé si `IDLE`, `MOVIE_PASSIVE`, `MANUAL_OVERRIDE` ou `enabled = off`).
@@ -375,7 +429,7 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
 ## Non-Functional Requirements
 
 *   **Sécurité et confidentialité :**
-    *   Seules les métadonnées `(album_artist, artist, album, title)` tronquées à `200` caractères sont transmises à l'entité `ai_task` configurée (aucun identifiant d'appareil ou d'utilisateur). AutoEqualizer n'émet aucune requête réseau directe ; lorsqu'il est configuré avec une entité `ai_task` locale (ex. Ollama sur le réseau local), le traitement ne dépend pas d'une API cloud externe.
+    *   Seules les métadonnées `(scope, album_artist, artist, album, title)` et, lorsqu'ils sont non vides, `(series_title, channel, playlist, app_name, content_type)` — tronqués à `200` caractères — sont transmises à l'entité `ai_task` configurée (aucun identifiant d'appareil ou d'utilisateur). AutoEqualizer n'émet aucune requête réseau directe ; lorsqu'il est configuré avec une entité `ai_task` locale (ex. Ollama sur le réseau local), le traitement ne dépend pas d'une API cloud externe.
     *   AutoEqualizer ne stocke aucune clé API propre en v1 ; les identifiants du fournisseur LLM restent gérés par l'intégration Home Assistant correspondante (dans `.storage/core.config_entries`, JSON protégé par les permissions système de l'hôte HA).
     *   Les métadonnées musicales sont encodées en JSON dans `<metadata>...</metadata>` et la réponse est validée contre l'énumération fermée `SemanticProfileId`.
 *   **Performance et latence :**
@@ -383,8 +437,8 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
     *   Objectif de consultation mémoire du cache `< 5 ms` (hors temporisation de coalescing de `2 s` et écritures série de `200 ms` par bande modifiée) ; appels `ai_task` bornés à `30 s` (`max_in_flight = 1`).
     *   Empreinte disque bornée : `≤ 2 Mo` estimés pour `5 000` entrées JSON dans `.storage/auto_equalizer_cache_{entry_id}`, écrit uniquement sur miss/invalidation (`Store.async_delay_save`, `30 s`) et sur arrêt propre si `_dirty` est vrai.
 *   **Déploiement, compatibilité et retour arrière :**
-    *   Distribution HACS (`hacs.json` exigeant `Home Assistant >= 2025.8.0`).
-    *   Versionnement de `ConfigEntry` (`VERSION = 1`) et du store (`STORAGE_VERSION = 1`).
+    *   Distribution HACS (`hacs.json` exigeant `Home Assistant >= 2025.8.0`), licence `GPL-3.0-or-later`, icônes de marque `brand/icon.png` (256px) et `brand/icon@2x.png` (512px), et validation CI GitHub Actions (`.github/workflows/validate.yml` : `hassfest` + `hacs/action`).
+    *   Versionnement `0.3.1` (`manifest.json` avec clés triées `domain`, `name`, puis ordre alphabétique pour `hassfest`, et `pyproject.toml`), `ConfigEntry` (`VERSION = 1`), store (`STORAGE_VERSION = 1`), et taxonomie de cache (`CACHE_TAXONOMY_VERSION = 2`).
     *   La désactivation de `switch.auto_equalizer_enabled` ou la désinstallation de l'intégration laisse les entités `SH1FT-W/jbl-bar` et la barre de son intactes.
 
 ## Future Improvements
@@ -408,7 +462,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
 
 #### 2. `custom_components/auto_equalizer/manifest.json` (Create)
 *   **Type / Scope :** Manifest Home Assistant.
-*   **Proposed Changes :** JSON exact : `{"domain": "auto_equalizer", "name": "AutoEqualizer", "version": "0.1.0", "codeowners": ["@smilebob"], "config_flow": true, "dependencies": [], "after_dependencies": ["jbl_bar", "ai_task"], "requirements": [], "iot_class": "local_push", "documentation": "https://github.com/smilebob/AutoEqualizer", "issue_tracker": "https://github.com/smilebob/AutoEqualizer/issues"}`.
+*   **Proposed Changes :** JSON exact (clés triées pour `hassfest`) : `{"domain": "auto_equalizer", "name": "AutoEqualizer", "after_dependencies": ["jbl_bar", "ai_task"], "codeowners": ["@smilebob"], "config_flow": true, "dependencies": [], "documentation": "https://github.com/smilebob/AutoEqualizer", "iot_class": "local_push", "issue_tracker": "https://github.com/smilebob/AutoEqualizer/issues", "requirements": [], "version": "0.3.1"}`.
 
 #### 3. `custom_components/auto_equalizer/__init__.py` (Create — squelette minimal, complété à l'Étape 4)
 *   **Type / Scope :** Package Python Home Assistant.
@@ -434,7 +488,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
     *   `PlayerSnapshot(entity_id, state, device_class, content_type, album_artist, artist, album, title)` en liste blanche pour ignorer tout jitter (`media_position`, `volume_level`, `entity_picture`, etc.).
     *   Normalisation : NFKC + `casefold` + espaces réduits + troncature `200` caractères ; `EDITION_SUFFIX_RE` appliqué sur `album` uniquement ; rejet `OPAQUE_STREAM_RE` si `title` ou `album` matche ; les chaînes brutes nettoyées/tronquées sont passées à `ai_task`.
     *   Construction de clé string : `album:{album_artist_eff}\x1f{album}` si `album` valide et `album_artist_eff` non vide hors `COMPILATION_ARTISTS` ; sinon `title:{artist}\x1f{title}` si `artist` non vide hors `COMPILATION_ARTISTS` et `title` non vide ; sinon `None` (classifiable mais non mis en cache persistant).
-    *   Prédicats purs : `is_shared_video_player(snapshot, allow_music_on_video_sources)`, `select_active_music_player(snapshots, ordered_ids, allow_music_on_video_sources)`, `is_music_eligible(...)`, `is_video_source(...)` (matching `strip().casefold()` sur `source`).
+    *   Prédicats purs : `is_audio_content_type(content_type, is_tv=...)`, `select_active_music_player(snapshots, ordered_ids, allow_music_on_video_sources)`, `is_music_eligible(...)`, `is_video_source(...)` (matching `strip().casefold()` sur `source`).
 
 #### 7. `custom_components/auto_equalizer/cache.py` (Create)
 *   **Type / Scope :** Cache persistant versionné sur `homeassistant.helpers.storage.Store`.
@@ -496,7 +550,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
 
 #### 17. `custom_components/auto_equalizer/config_flow.py` (Create)
 *   **Type / Scope :** Config Flow (2 étapes) et `OptionsFlowWithReload`.
-*   **Proposed Changes :** Étapes `user` (`DeviceSelectorConfig(filter=DeviceFilterSelectorConfig(integration="jbl_bar"))`, validation `missing_eq_bands` / `missing_smart_mode`, `async_set_unique_id` + `_abort_if_unique_id_configured`) et `sources` (`EntitySelectorConfig(domain="media_player", multiple=True)` pré-rempli si présent + validation `no_media_player_selected`, `EntitySelectorConfig(domain="ai_task")`, titre `"AutoEqualizer ({device_name})"`). `OptionsFlowWithReload` exposant `CONF_SOURCE_MEDIA_PLAYERS`, `CONF_AI_TASK_ENTITY_ID`, `CONF_DEBOUNCE_MISS_S` (`NumberSelector` + `vol.Coerce(int)`), `CONF_RESTORE_CINEMA`, `CONF_VIDEO_SOURCES` (`SelectSelector(..., multiple=True, custom_value=True)`) et `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES`.
+*   **Proposed Changes :** Étapes `user` (`DeviceSelectorConfig(filter=DeviceFilterSelectorConfig(integration="jbl_bar"))`, validation `missing_eq_bands`, `async_set_unique_id` + `_abort_if_unique_id_configured`) et `sources` (`EntitySelectorConfig(domain="media_player", multiple=True)` pré-rempli si présent + validation `no_media_player_selected`, `EntitySelectorConfig(domain="ai_task")`, `CONF_HARDWARE_PROFILE` pré-rempli via `_suggest_hardware_profile()`, titre `"AutoEqualizer ({device_name})"`). `OptionsFlowWithReload` exposant `CONF_SOURCE_MEDIA_PLAYERS`, `CONF_AI_TASK_ENTITY_ID`, `CONF_DEBOUNCE_MISS_S` (`NumberSelector` + `vol.Coerce(int)`), `CONF_RESTORE_CINEMA`, `CONF_VIDEO_SOURCES` (`SelectSelector(..., multiple=True, custom_value=True)`), `CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES` et `CONF_HARDWARE_PROFILE`.
 
 #### 18. `custom_components/auto_equalizer/switch.py` (Create)
 *   **Type / Scope :** Plateforme `switch`.
@@ -512,7 +566,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
 
 #### 21. `custom_components/auto_equalizer/strings.json`, `custom_components/auto_equalizer/translations/fr.json`, `custom_components/auto_equalizer/translations/en.json` (Create)
 *   **Type / Scope :** Traductions UI Home Assistant.
-*   **Proposed Changes :** Libellés FR/EN pour `config.step.user`, `config.step.sources`, `config.error.{missing_eq_bands,missing_smart_mode,no_media_player_selected}`, `config.abort.already_configured`, `options.step.init` et les 6 clés d'entités (`enabled`, `dry_run`, `active_profile`, `mode`, `reset_override`, `invalidate_cache`) ainsi que les états traduits des capteurs `ENUM`.
+*   **Proposed Changes :** Libellés FR/EN pour `config.step.user`, `config.step.sources`, `config.error.{missing_eq_bands,no_media_player_selected}`, `config.abort.already_configured`, `options.step.init`, `selector.hardware_profile.options.{subwoofer,flagship,compact}` et les 6 clés d'entités (`enabled`, `dry_run`, `active_profile`, `mode`, `reset_override`, `invalidate_cache`) ainsi que les états traduits des capteurs `ENUM`.
 
 #### 22. `hacs.json` et `README.md` (Create)
 *   **Type / Scope :** Métadonnées HACS et documentation utilisateur.
@@ -520,7 +574,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
 
 #### 23. `tests/test_config_flow.py` et `tests/test_entities.py` (Create)
 *   **Type / Scope :** Tests Config Flow, Options Flow, entités HA et cycle de vie.
-*   **Proposed Changes :** `test_config_flow.py` couvre validation JBL (succès, `missing_eq_bands`, `missing_smart_mode`, `config.abort.already_configured`), pré-remplissage `media_player` (présent ou absent), `no_media_player_selected` et `OptionsFlowWithReload` (incluant changement de `media_player` / `ai_task` et coercion `int`) ; `test_entities.py` couvre `ConfigEntryNotReady`, ordre plateformes-avant-listeners, `async_unload_entry`, restauration `AutoEqualizerEnabledSwitch`/`AutoEqualizerDryRunSwitch`, `_unrecorded_attributes` des capteurs et boutons en états actifs/inactifs.
+*   **Proposed Changes :** `test_config_flow.py` couvre validation JBL (succès, `missing_eq_bands`, `smart_mode` optionnel, auto-suggestion `hardware_profile` pour Bar 300/1300/1300 MK2/1300X, `config.abort.already_configured`), pré-remplissage `media_player` (présent ou absent), `no_media_player_selected` et `OptionsFlowWithReload` (incluant changement de `media_player` / `ai_task` / `hardware_profile` et coercion `int`) ; `test_entities.py` couvre `ConfigEntryNotReady`, ordre plateformes-avant-listeners, `async_unload_entry`, restauration `AutoEqualizerEnabledSwitch`/`AutoEqualizerDryRunSwitch`, `_unrecorded_attributes` des capteurs et boutons en états actifs/inactifs.
 
 *   **Checkpoint Étape 4 :** `ruff check . && ruff format --check . && mypy custom_components/auto_equalizer && pytest tests/test_config_flow.py tests/test_entities.py`
 
