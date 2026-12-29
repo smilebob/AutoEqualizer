@@ -490,6 +490,15 @@ async def test_cache_fifo_dirty_and_corrupt_recovery(hass: HomeAssistant) -> Non
                 },
             },
         },
+        {
+            "taxonomy_version": 2,
+            "entries": {
+                "album:artist\x1fv2": {
+                    "profile_id": "electronic_bass",
+                    "created_at": "2026-12-26T10:00:00+00:00",
+                },
+            },
+        },
     ):
         with (
             patch.object(
@@ -524,9 +533,14 @@ async def test_cache_fifo_dirty_and_corrupt_recovery(hass: HomeAssistant) -> Non
                 },
                 "bad_entry": {"profile_id": "unknown", "created_at": "x"},
                 "stale_removed": {"profile_id": "rock_pop", "created_at": "x"},
+                "tampered_night": {"profile_id": "night_music", "created_at": "x"},
+                "tampered_cinema": {"profile_id": "cinema", "created_at": "x"},
             },
         },
     ):
         await cache.async_load()
         assert len(cache) == 1
         assert cache.get("album:artist\x1fvalid") == ProfileId.HIP_HOP_URBAN
+
+    cache.set("k_night", ProfileId.NIGHT_MUSIC)  # type: ignore[arg-type]
+    assert cache.get("k_night") is None

@@ -24,7 +24,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 _VALID_CACHE_PROFILES = frozenset(profile.value for profile in ProfileId) - {
-    ProfileId.CINEMA.value
+    ProfileId.CINEMA.value,
+    ProfileId.NIGHT_MUSIC.value,
 }
 
 

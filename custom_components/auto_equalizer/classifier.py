@@ -56,17 +56,25 @@ for a JBL Bar soundbar.
 
 Profiles:
 - classical_orchestral: symphony, concerto, chamber, opera, classical choir, \
-orchestral score (wide dynamics, acoustic instruments)
+acoustic orchestral score (wide dynamics, acoustic instruments)
+- cinematic_epic: modern hybrid film/game trailer scores, epic synth-sub \
+orchestral cues, Hans Zimmer / Trailer music (deep sub impact and sparkling highs)
 - jazz_acoustic: jazz, blues, folk, bossa nova, flamenco, solo piano or \
-acoustic guitar, unplugged, acoustic world music
-- pop_vocal: pop, chanson, sung vocal ballads, singer-songwriter, soul, funk, \
+acoustic guitar, unplugged, intimate acoustic world music
+- pop_vocal: pop, chanson, sung vocal ballads, singer-songwriter, soul, \
 disco, Motown, soft rock, pop a cappella (melodic singing upfront)
 - rock_metal: rock, hard rock, metal, punk, grunge, indie/alternative rock, \
 prog rock (electric/distorted guitars and live drums)
-- hip_hop_urban: hip-hop, rap, trap, modern R&B, reggaeton, afrobeats, \
-dancehall, reggae, dub (deep bass beat with prominent rhythmic vocals)
+- hip_hop_urban: hip-hop, rap, trap, modern R&B, reggaeton, modern \
+dancehall/afrobeats (heavy 808/electronic beats with prominent rhythmic vocals)
 - electronic_bass: electronic, house, techno, trance, EDM, drum and bass, \
-dubstep, synthwave, ambient electronic (synth and sub-bass driven)
+dubstep, synthwave (club/synth and sub-bass driven)
+- ambient_chill: ambient electronic, downtempo, lo-fi chill, soundscapes, \
+meditation/sleep music, soft trip-hop (warm, relaxed, minimal harshness)
+- reggae_dub: reggae, dub, roots reggae, ska, rocksteady (deep warm sub-bass \
+and laid-back offbeat rhythm)
+- latin_groove: salsa, samba, cumbia, timba, acoustic afrobeat, percussive \
+funk (live percussion, brass/horns, and rhythmic groove)
 - vocal_spoken: spoken word ONLY — podcast, audiobook, talk radio, news, \
 interview, lecture, comedy (speech without musical bass; never for sung ballads)
 - neutral: recognizable music with eclectic multi-genre crossover production \

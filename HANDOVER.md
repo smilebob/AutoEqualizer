@@ -9,11 +9,12 @@
 
 **AutoEqualizer** est une intégration personnalisée Home Assistant (compatible HACS) qui adapte automatiquement l'égaliseur des barres de son **JBL One** (contrôlées localement via `SH1FT-W/jbl-bar`) en fonction de la musique en cours de lecture. Elle s'appuie sur `ai_task.generate_data`, met en cache les classifications dans `.storage`, laisse la priorité aux réglages manuels (`MANUAL_OVERRIDE`) et restaure le profil `cinema` (`smart_mode`) pour les sources vidéo/TV.
 
-Durant la session, le projet a été amené de la conception initiale jusqu'à la version **v0.3.0** (en préparation locale) :
+Durant la session, le projet a été amené de la conception initiale jusqu'à la version **v0.4.0** (en préparation locale) :
 
 - **v0.1.0 → v0.1.3** : implémentation complète de l'intégration, préférence `play_medium` sur `source` pour les flux réseau, licence GPLv3, internationalisation du `README.md`, correction des lecteurs non-TV sans `media_content_type`, réévaluation à la réactivation, icône de marque (`brand/icon.png` et `brand/icon@2x.png`).
 - **v0.2.0** (`144eb11`) : support multi-modèles JBL One (**Bar 300, 500, 700, 800, 1000, 1300 MK1 & MK2**), conçu et vérifié via EGM-Lite (`[✅ LGTM]` après 5 passes de revue).
 - **CI & découvrabilité HACS** (`70b15f0`, `6d8d670`) : métadonnées GitHub mises à jour (description + 7 topics), ajout de `.github/workflows/validate.yml` (`hassfest` + `hacs/action`), tri des clés de `manifest.json`.
+- **v0.4.0** : ajout de 4 profils psychoacoustiques LLM (`ambient_chill`, `cinematic_epic`, `reggae_dub`, `latin_groove`) + 1 profil manuel (`night_music`) sur les 3 tiers matériels (14 `ProfileId`s, `CACHE_TAXONOMY_VERSION = 3`), éditeur de courbes EQ par profil (`-12.0..+12.0 dB`, pas `0.5 dB`) via menu dans `OptionsFlowWithReload` (avec reset par profil et prunage auto), et entité `select.autoequalizer_profile` (`auto` + forçage manuel non restauré au redémarrage).
 - **v0.3.1** : restauration `cinema` déclenchée également depuis `idle` (Veille) lors d'un passage en film HDMI/TV (remet à `0.0` les bandes EQ musicales résiduelles même si la barre a réactivé `smart_mode` toute seule), et inversion de l'ordre d'écriture pour `cinema` (remise à `0.0` des bandes EQ avant `smart_mode = on`).
 - **v0.3.0** : refonte acoustique complète — 9 profils (`pop_vocal`, `rock_metal`, `hip_hop_urban`, `vocal_spoken` strictement parlé + `classical_orchestral`, `jazz_acoustic`, `electronic_bass`, `neutral`, `cinema`), 3 classes matérielles (`compact`, `subwoofer`, `flagship`), support podcasts & radios (`media_content_type`, `media_series_title`, `media_channel`, `media_playlist`, `app_name`), prompt LLM orienté portée (`album` / `series` / `track`), et purge auto du cache via `CACHE_TAXONOMY_VERSION = 2`.
 - **Communication communautaire** : brouillons prêts à poster dans `community_posts.md` (artéfact de session) et issue ouverte sur `SH1FT-W/jbl-bar` (`https://github.com/SH1FT-W/jbl-bar/issues/16`).
@@ -32,8 +33,8 @@ Durant la session, le projet a été amené de la conception initiale jusqu'à l
 - [`coordinator.py`](custom_components/auto_equalizer/coordinator.py) : machine à états (FSM), gestion de `_wake_reconcile_handle`, `_reconcile_expected_profile()`, génération anti-course sur les écritures asynchrones.
 - [`profiles.py`](custom_components/auto_equalizer/profiles.py) : profils EQ (`SUBWOOFER` et `COMPACT` pour Bar 300 / sans caisson externe).
 - [`trigger.py`](custom_components/auto_equalizer/trigger.py) : détection de lecture et source (préférence pour `sensor.*_play_medium` activé, contrôle strict `device_class == "tv"`).
-- [`button.py`](custom_components/auto_equalizer/button.py), [`sensor.py`](custom_components/auto_equalizer/sensor.py), [`switch.py`](custom_components/auto_equalizer/switch.py) : entités HA exposées.
-- [`manifest.json`](custom_components/auto_equalizer/manifest.json) : v`0.2.0`, clés triées (`domain`, `name`, puis ordre alphabétique) pour `hassfest`.
+- [`button.py`](custom_components/auto_equalizer/button.py), [`sensor.py`](custom_components/auto_equalizer/sensor.py), [`switch.py`](custom_components/auto_equalizer/switch.py), [`select.py`](custom_components/auto_equalizer/select.py) : entités HA exposées.
+- [`manifest.json`](custom_components/auto_equalizer/manifest.json) : v`0.4.0`, clés triées (`domain`, `name`, puis ordre alphabétique) pour `hassfest`.
 - [`strings.json`](custom_components/auto_equalizer/strings.json), `translations/en.json`, `translations/fr.json` : traductions EN/FR.
 - `brand/icon.png` (256px) et `brand/icon@2x.png` (512px) : icône de l'intégration.
 
@@ -75,15 +76,15 @@ Durant la session, le projet a été amené de la conception initiale jusqu'à l
 
 ## 4. État actuel & Tests
 
-- **Branche / HEAD** : `main` à `6d8d670` (`chore: sort manifest.json keys for hassfest`), synchronisé avec `origin/main`.
-- **Arbre de travail** : propre.
+- **Branche / HEAD** : `main` à `144dd13` (modifications `v0.4.0` en cours de revue dans l'arbre de travail).
+- **Arbre de travail** : modifications `v0.4.0` non commitées.
 - **Release GitHub** : `v0.3.1` (`https://github.com/smilebob/AutoEqualizer/releases/tag/v0.3.1`).
 - **Python / venv** : utiliser impérativement `.venv/bin/{ruff,mypy,pytest,python}` (Python `3.13.17`, `homeassistant==2026.2.3`, `pytest-homeassistant-custom-component==0.13.316`). Le `python3` système (`3.14.11`) est incompatible avec Home Assistant.
-- **Vérifications locales validées pour `v0.3.0`** :
-  - `.venv/bin/ruff format --check .` : 24 fichiers conformes.
+- **Vérifications locales validées pour `v0.4.0`** :
+  - `.venv/bin/ruff format --check .` : 25 fichiers conformes.
   - `.venv/bin/ruff check .` : 0 erreur.
-  - `.venv/bin/mypy custom_components/auto_equalizer` : 0 erreur (12 fichiers source).
-  - `.venv/bin/pytest --cov=custom_components/auto_equalizer --cov-report=term-missing --cov-fail-under=80` : **64/64 tests passés, 93,23 % de couverture**.
+  - `.venv/bin/mypy custom_components/auto_equalizer` : 0 erreur (13 fichiers source).
+  - `.venv/bin/pytest --cov=custom_components/auto_equalizer --cov-report=term-missing --cov-fail-under=80` : **74/74 tests passés, 95,48 % de couverture**.
 - **CI GitHub Actions (`51942104315`)** :
   - `hassfest` : ✅ vert (17 s).
   - `HACS validation` : ✅ vert (30 s) — seul avertissement non bloquant : champ optionnel `categories` absent de `manifest.json`.

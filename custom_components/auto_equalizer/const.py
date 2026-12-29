@@ -17,6 +17,8 @@ CONF_RESTORE_CINEMA = "restore_cinema"
 CONF_VIDEO_SOURCES = "video_sources"
 CONF_ALLOW_MUSIC_ON_VIDEO_SOURCES = "allow_music_on_video_sources"
 CONF_HARDWARE_PROFILE = "hardware_profile"
+CONF_PROFILE_OVERRIDES = "profile_overrides"
+MANUAL_PROFILE_AUTO = "auto"
 
 # SH1FT-W/jbl-bar contract (Bar 300/500/700/800/1000/1300 MK1 & MK2)
 EQ_BANDS: tuple[int, ...] = (125, 250, 500, 1000, 2000, 4000, 8000)
@@ -61,7 +63,7 @@ LLM_COOLDOWN_BASE_S = 60.0
 LLM_COOLDOWN_MAX_S = 900.0
 
 CACHE_STORAGE_KEY_PREFIX = "auto_equalizer_cache"
-CACHE_TAXONOMY_VERSION = 2
+CACHE_TAXONOMY_VERSION = 3
 CACHE_MAX_ENTRIES = 5000
 CACHE_SAVE_DELAY_S = 30.0
 NEGATIVE_CACHE_MAX_ENTRIES = 200
@@ -135,6 +137,10 @@ class SemanticProfileId(StrEnum):
     HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
     VOCAL_SPOKEN = "vocal_spoken"
+    AMBIENT_CHILL = "ambient_chill"
+    CINEMATIC_EPIC = "cinematic_epic"
+    REGGAE_DUB = "reggae_dub"
+    LATIN_GROOVE = "latin_groove"
     NEUTRAL = "neutral"
     UNKNOWN = "unknown"
 
@@ -149,6 +155,11 @@ class ProfileId(StrEnum):
     HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
     VOCAL_SPOKEN = "vocal_spoken"
+    AMBIENT_CHILL = "ambient_chill"
+    CINEMATIC_EPIC = "cinematic_epic"
+    REGGAE_DUB = "reggae_dub"
+    LATIN_GROOVE = "latin_groove"
+    NIGHT_MUSIC = "night_music"
     NEUTRAL = "neutral"
     CINEMA = "cinema"
 
@@ -163,6 +174,11 @@ class ActiveProfile(StrEnum):
     HIP_HOP_URBAN = "hip_hop_urban"
     ELECTRONIC_BASS = "electronic_bass"
     VOCAL_SPOKEN = "vocal_spoken"
+    AMBIENT_CHILL = "ambient_chill"
+    CINEMATIC_EPIC = "cinematic_epic"
+    REGGAE_DUB = "reggae_dub"
+    LATIN_GROOVE = "latin_groove"
+    NIGHT_MUSIC = "night_music"
     NEUTRAL = "neutral"
     CINEMA = "cinema"
     UNCONVERGED = "unconverged"

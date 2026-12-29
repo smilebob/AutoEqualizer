@@ -19,8 +19,11 @@ from custom_components.auto_equalizer.const import (
 from custom_components.auto_equalizer.profiles import (
     COMPACT_PROFILES,
     DEFAULT_PROFILES,
+    EDITABLE_PROFILES,
     FLAGSHIP_PROFILES,
+    apply_profile_overrides,
     get_profiles,
+    snap_eq_gain,
 )
 
 ALL_TABLES = (DEFAULT_PROFILES, FLAGSHIP_PROFILES, COMPACT_PROFILES)
@@ -30,8 +33,13 @@ ACTIVE_MUSIC_PROFILES = tuple(
 
 
 def test_all_profiles_present_and_unknown_excluded() -> None:
-    """Every hardware table covers all 9 ProfileIds and never includes unknown."""
-    assert len(ProfileId) == 9
+    """Every hardware table covers all 14 ProfileIds and never includes unknown."""
+    assert len(ProfileId) == 14
+    assert len(SemanticProfileId) == 13
+    assert len(EDITABLE_PROFILES) == 13
+    assert ProfileId.CINEMA not in EDITABLE_PROFILES
+    assert ProfileId.NIGHT_MUSIC in ProfileId
+    assert ProfileId.NIGHT_MUSIC.value not in {p.value for p in SemanticProfileId}
     for table in ALL_TABLES:
         assert set(table.keys()) == set(ProfileId)
         assert SemanticProfileId.UNKNOWN.value not in {pid.value for pid in table}
@@ -104,3 +112,77 @@ def test_profiles_are_immutable() -> None:
         classical = table[ProfileId.CLASSICAL_ORCHESTRAL]
         with pytest.raises(TypeError):
             classical.bands_db[125] = 0.0  # type: ignore[index]
+
+
+def test_snap_eq_gain_clamps_and_snaps() -> None:
+    """snap_eq_gain clamps to [-12, +12], snaps to 0.5 dB, and avoids -0.0."""
+    assert snap_eq_gain(15.0) == 12.0
+    assert snap_eq_gain(-15.0) == -12.0
+    assert snap_eq_gain(0.51) == 0.5
+    assert snap_eq_gain(-0.1) == 0.0
+    assert snap_eq_gain(3.74) == 3.5
+    assert snap_eq_gain(3.76) == 4.0
+
+
+def test_apply_profile_overrides_validation_and_fast_path() -> None:
+    """apply_profile_overrides sanitizes, preserves identity, and stays immutable."""
+    assert apply_profile_overrides(DEFAULT_PROFILES, None) is DEFAULT_PROFILES
+    assert apply_profile_overrides(DEFAULT_PROFILES, {}) is DEFAULT_PROFILES
+    assert apply_profile_overrides(DEFAULT_PROFILES, ["bad"]) is DEFAULT_PROFILES
+
+    # Post-snap equal-to-base value (0.51 -> 0.5) keeps identity fast-path
+    base_pop_1000 = DEFAULT_PROFILES[ProfileId.POP_VOCAL].bands_db[1000]
+    assert (
+        apply_profile_overrides(
+            DEFAULT_PROFILES,
+            {ProfileId.POP_VOCAL.value: {"1000": base_pop_1000 + 0.01}},
+        )
+        is DEFAULT_PROFILES
+    )
+
+    # Unknown keys, cinema, non-mapping entries, bool, non-numeric, NaN, inf ignored
+    assert (
+        apply_profile_overrides(
+            DEFAULT_PROFILES,
+            {
+                "not_a_profile": {"125": 4.0},
+                ProfileId.CINEMA.value: {"125": 4.0},
+                ProfileId.POP_VOCAL.value: "not_a_mapping",
+                ProfileId.ROCK_METAL.value: {
+                    "125": True,
+                    "250": "2.5",
+                    "500": None,
+                    "1000": float("nan"),
+                    "2000": float("inf"),
+                },
+            },
+        )
+        is DEFAULT_PROFILES
+    )
+
+    # Valid override up to +12.0 / -12.0 dB with clamping and snapping
+    merged = apply_profile_overrides(
+        DEFAULT_PROFILES,
+        {
+            ProfileId.AMBIENT_CHILL.value: {
+                "125": -15.0,
+                "250": 15.0,
+                "500": 2.26,
+                "1000": "bad",
+            }
+        },
+    )
+    assert merged is not DEFAULT_PROFILES
+    ambient = merged[ProfileId.AMBIENT_CHILL]
+    assert ambient.bands_db[125] == -12.0
+    assert ambient.bands_db[250] == 12.0
+    assert ambient.bands_db[500] == 2.5
+    assert (
+        ambient.bands_db[1000]
+        == DEFAULT_PROFILES[ProfileId.AMBIENT_CHILL].bands_db[1000]
+    )
+    assert ambient.smart_mode is False
+    with pytest.raises(TypeError):
+        ambient.bands_db[125] = 0.0  # type: ignore[index]
+    with pytest.raises(TypeError):
+        merged[ProfileId.NEUTRAL] = ambient  # type: ignore[index]

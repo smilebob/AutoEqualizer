@@ -67,6 +67,45 @@ async def test_structure_schema_uses_serialized_dicts() -> None:
     assert loaded["profile_id"]["selector"]["select"]["options"] == [
         p.value for p in SemanticProfileId
     ]
+    assert "night_music" not in loaded["profile_id"]["selector"]["select"]["options"]
+    assert "ambient_chill" in loaded["profile_id"]["selector"]["select"]["options"]
+    assert "cinematic_epic" in loaded["profile_id"]["selector"]["select"]["options"]
+    assert "reggae_dub" in loaded["profile_id"]["selector"]["select"]["options"]
+    assert "latin_groove" in loaded["profile_id"]["selector"]["select"]["options"]
+
+
+async def test_classify_new_profiles_and_prompt_disambiguation(
+    hass: HomeAssistant,
+) -> None:
+    """New semantic profiles parse cleanly and prompt disambiguates latin/jazz/urban."""
+    calls = register_ai_task_mock(
+        hass,
+        [
+            {"profile_id": "ambient_chill", "confidence": "high"},
+            {"profile_id": "cinematic_epic", "confidence": "high"},
+            {"profile_id": "reggae_dub", "confidence": "high"},
+            {"profile_id": "latin_groove", "confidence": "high"},
+        ],
+    )
+    classifier = AiTaskClassifier(hass, "ai_task.local_llm")
+    expected = (
+        SemanticProfileId.AMBIENT_CHILL,
+        SemanticProfileId.CINEMATIC_EPIC,
+        SemanticProfileId.REGGAE_DUB,
+        SemanticProfileId.LATIN_GROOVE,
+    )
+    for idx, prof in enumerate(expected):
+        res = await classifier.async_classify(_sample_track(cache_key=f"new:{idx}"))
+        assert res.profile_id == prof
+        assert res.reason == DecisionReason.APPLIED
+
+    prompt = calls[0]["instructions"]
+    assert "salsa, samba, cumbia, timba" in prompt
+    assert "bossa nova, flamenco" in prompt
+    assert "reggaeton" in prompt
+    assert "ambient electronic, downtempo" in prompt
+    assert "reggae, dub, roots reggae" in prompt
+    assert "Hans Zimmer" in prompt
 
 
 async def test_classify_success_high_and_medium(hass: HomeAssistant) -> None:

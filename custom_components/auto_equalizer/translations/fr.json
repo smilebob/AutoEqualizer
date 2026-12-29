@@ -30,6 +30,13 @@
     "step": {
       "init": {
         "title": "Options AutoEqualizer",
+        "menu_options": {
+          "general": "Paramètres généraux",
+          "select_profile": "Personnaliser les courbes d'égalisation"
+        }
+      },
+      "general": {
+        "title": "Paramètres généraux",
         "data": {
           "source_media_players": "Lecteurs media_player sources",
           "ai_task_entity_id": "Entité AI Task",
@@ -39,10 +46,32 @@
           "allow_music_on_video_sources": "Lecteurs autorisés à jouer de la musique sur source vidéo",
           "hardware_profile": "Profil matériel de la barre de son"
         }
+      },
+      "select_profile": {
+        "title": "Choisir le profil à personnaliser",
+        "description": "Sélectionnez un profil acoustique dont vous souhaitez ajuster les 7 bandes d'égalisation. Le profil cinéma reste fixe à 0,0 dB avec le Smart Mode actif.",
+        "data": {
+          "profile_id": "Profil acoustique"
+        }
+      },
+      "edit_profile": {
+        "title": "Modifier la courbe : {profile}",
+        "description": "Ajustez les 7 bandes d'égalisation (-12,0 à +12,0 dB, pas de 0,5 dB). Attention : au-delà de +3,0 dB, le limiteur DSP de la barre peut s'activer ou écrêter à fort volume.",
+        "data": {
+          "eq_125": "125 Hz (Graves / Caisson)",
+          "eq_250": "250 Hz (Haut-graves / Chaleur)",
+          "eq_500": "500 Hz (Bas-médiums)",
+          "eq_1000": "1 kHz (Médiums)",
+          "eq_2000": "2 kHz (Haut-médiums / Présence)",
+          "eq_4000": "4 kHz (Brillance)",
+          "eq_8000": "8 kHz (Aigus / Air)",
+          "reset_default": "Réinitialiser ce profil aux valeurs par défaut"
+        }
       }
     },
     "error": {
-      "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source."
+      "no_media_player_selected": "Sélectionnez au moins un lecteur media_player source.",
+      "invalid_profile": "Sélectionnez un profil acoustique modifiable valide."
     }
   },
   "selector": {
@@ -52,9 +81,48 @@
         "flagship": "Flagship caisson 12\" / double 8\" (Bar 1300 MK2, Bar 1300X)",
         "compact": "Compacte / sans caisson (Bar 300 MK1 & MK2)"
       }
+    },
+    "editable_profile": {
+      "options": {
+        "classical_orchestral": "Classique / Orchestral",
+        "jazz_acoustic": "Jazz / Acoustique",
+        "pop_vocal": "Pop / Chanson",
+        "rock_metal": "Rock / Metal",
+        "hip_hop_urban": "Hip-Hop / Urbain",
+        "electronic_bass": "Électro / Basses",
+        "vocal_spoken": "Voix parlée / Podcast",
+        "ambient_chill": "Ambient / Chill",
+        "cinematic_epic": "Cinématographique / Épique",
+        "reggae_dub": "Reggae / Dub",
+        "latin_groove": "Latin / Groove",
+        "night_music": "Écoute nocturne (manuel)",
+        "neutral": "Neutre"
+      }
     }
   },
   "entity": {
+    "select": {
+      "profile": {
+        "name": "Profil manuel",
+        "state": {
+          "auto": "Auto",
+          "classical_orchestral": "Classique / Orchestral",
+          "jazz_acoustic": "Jazz / Acoustique",
+          "pop_vocal": "Pop / Chanson",
+          "rock_metal": "Rock / Metal",
+          "hip_hop_urban": "Hip-Hop / Urbain",
+          "electronic_bass": "Électro / Basses",
+          "vocal_spoken": "Voix parlée / Podcast",
+          "ambient_chill": "Ambient / Chill",
+          "cinematic_epic": "Cinématographique / Épique",
+          "reggae_dub": "Reggae / Dub",
+          "latin_groove": "Latin / Groove",
+          "night_music": "Écoute nocturne",
+          "neutral": "Neutre",
+          "cinema": "Cinéma"
+        }
+      }
+    },
     "switch": {
       "enabled": {
         "name": "Activé"
@@ -74,6 +142,11 @@
           "hip_hop_urban": "Hip-Hop / Urbain",
           "electronic_bass": "Électro / Basses",
           "vocal_spoken": "Voix parlée / Podcast",
+          "ambient_chill": "Ambient / Chill",
+          "cinematic_epic": "Cinématographique / Épique",
+          "reggae_dub": "Reggae / Dub",
+          "latin_groove": "Latin / Groove",
+          "night_music": "Écoute nocturne",
           "neutral": "Neutre",
           "cinema": "Cinéma",
           "unconverged": "Non convergé",

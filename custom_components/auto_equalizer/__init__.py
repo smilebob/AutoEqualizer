@@ -17,6 +17,7 @@ from .const import (
     CONF_DEBOUNCE_MISS_S,
     CONF_HARDWARE_PROFILE,
     CONF_JBL_DEVICE_ID,
+    CONF_PROFILE_OVERRIDES,
     CONF_RESTORE_CINEMA,
     CONF_SOURCE_MEDIA_PLAYERS,
     CONF_VIDEO_SOURCES,
@@ -31,6 +32,7 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.SENSOR,
     Platform.BUTTON,
+    Platform.SELECT,
 ]
 
 type AutoEqualizerConfigEntry = ConfigEntry[AutoEqualizerCoordinator]
@@ -70,6 +72,7 @@ async def async_setup_entry(
         ),
         restore_cinema=bool(options.get(CONF_RESTORE_CINEMA, True)),
         hardware_profile=hardware_profile,
+        profile_overrides=options.get(CONF_PROFILE_OVERRIDES) or {},
     )
 
     ai_task_entity_id: str | None = options.get(CONF_AI_TASK_ENTITY_ID)

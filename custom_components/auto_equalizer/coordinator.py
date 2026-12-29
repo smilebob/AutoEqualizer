@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
+from collections.abc import Callable, Coroutine, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant
@@ -20,6 +20,7 @@ from .const import (
     DEBOUNCE_COALESCE_S,
     DEFAULT_DEBOUNCE_MISS_S,
     ECHO_SETTLE_S,
+    MANUAL_PROFILE_AUTO,
     POST_WAKE_GRACE_S,
     SESSION_IDLE_TIMEOUT_S,
     SHARED_VIDEO_PAUSE_GRACE_S,
@@ -30,7 +31,7 @@ from .const import (
     HardwareProfile,
     ProfileId,
 )
-from .profiles import AcousticProfile, get_profiles
+from .profiles import AcousticProfile, apply_profile_overrides, get_profiles
 from .trigger import (
     NormalizedTrack,
     PlayerSnapshot,
@@ -57,6 +58,7 @@ class CoordinatorConfig:
     debounce_miss_s: float = float(DEFAULT_DEBOUNCE_MISS_S)
     restore_cinema: bool = True
     hardware_profile: HardwareProfile = HardwareProfile.SUBWOOFER
+    profile_overrides: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
 
 class AutoEqualizerCoordinator:
@@ -86,7 +88,10 @@ class AutoEqualizerCoordinator:
         self.adapter = adapter
         self.cache = cache
         self.classifier = classifier
-        self._profiles = get_profiles(config.hardware_profile)
+        self._profiles = apply_profile_overrides(
+            get_profiles(config.hardware_profile),
+            config.profile_overrides,
+        )
 
         self._monotonic = monotonic_fn
         self._coalesce_s = coalesce_s
@@ -102,6 +107,8 @@ class AutoEqualizerCoordinator:
         self._shutting_down = False
         self._mode = DurableMode.IDLE
         self._active_profile = ActiveProfile.NONE
+        self._manual_profile: ProfileId | None = None
+        self._pending_manual_gen: int | None = None
         self._expected_profile: AcousticProfile | None = None
         self._last_reason = DecisionReason.NO_DIFF_NOOP
         self._last_source = "none"
@@ -112,6 +119,7 @@ class AutoEqualizerCoordinator:
         self._last_snapshots: dict[str, PlayerSnapshot] = {}
         self._last_track_key: str | None = None
         self._last_power: str | None = None
+        self._last_effective_source: str | None = None
 
         self._generation_id = 0
         self._settle_until = 0.0
@@ -146,6 +154,16 @@ class AutoEqualizerCoordinator:
     def active_profile(self) -> ActiveProfile:
         """Current active acoustic profile state."""
         return self._active_profile
+
+    @property
+    def manual_profile_option(self) -> str:
+        """Option exposed by select.autoequalizer_profile."""
+        if (
+            self._mode == DurableMode.MANUAL_OVERRIDE
+            and self._manual_profile is not None
+        ):
+            return self._manual_profile.value
+        return MANUAL_PROFILE_AUTO
 
     @property
     def last_decision_reason(self) -> DecisionReason:
@@ -189,6 +207,19 @@ class AutoEqualizerCoordinator:
             state = self.hass.states.get(entity_id)
             self._last_snapshots[entity_id] = extract_snapshot(entity_id, state)
         self._last_power = self.adapter.read_power_state()
+        self._last_effective_source = normalize_source(
+            self.adapter.read_effective_source()
+        )
+
+    def _has_manual_profile_lock(self) -> bool:
+        """Return True when a manual profile selection is active or in flight."""
+        return (
+            self._mode == DurableMode.MANUAL_OVERRIDE
+            and self._manual_profile is not None
+        ) or (
+            self._pending_manual_gen is not None
+            and self._pending_manual_gen == self._generation_id
+        )
 
     def set_enabled(self, enabled: bool) -> None:
         """Enable or disable AutoEqualizer, cancelling work when disabled."""
@@ -198,7 +229,10 @@ class AutoEqualizerCoordinator:
         if not enabled:
             self._cancel_all_timers()
             self._cancel_all_tasks()
+            self._bump_generation()
+            self._pending_manual_gen = None
             self._expected_profile = None
+            self._manual_profile = None
             self._mode = DurableMode.IDLE
             self._last_reason = DecisionReason.DISABLED_NOOP
             self._notify()
@@ -252,13 +286,22 @@ class AutoEqualizerCoordinator:
     ) -> None:
         eligible = self._active_eligible_music()
         if eligible is not None:
-            self._cancel_handle("_idle_handle")
+            if not (
+                self._has_manual_profile_lock()
+                and self.adapter.read_power_state() == "off"
+            ):
+                self._cancel_handle("_idle_handle")
             self._cancel_handle("_pause_grace_handle")
-            if self._mode != DurableMode.MANUAL_OVERRIDE:
+            if (
+                self._mode != DurableMode.MANUAL_OVERRIDE
+                and not self._has_manual_profile_lock()
+            ):
                 self._schedule_music_decision(eligible, immediate=False)
             return
 
         if self._is_video_active():
+            if self._has_manual_profile_lock():
+                return
             is_shared = entity_id in self.config.allow_music_on_video_sources
             if is_shared and self._pause_grace_handle is not None:
                 if new_snap.state in _TERMINAL_PLAYER_STATES or not (
@@ -284,7 +327,10 @@ class AutoEqualizerCoordinator:
             await self._enter_movie_passive()
             return
 
-        if self._mode in (DurableMode.MUSIC_ACTIVE, DurableMode.MANUAL_OVERRIDE):
+        if (
+            self._mode in (DurableMode.MUSIC_ACTIVE, DurableMode.MANUAL_OVERRIDE)
+            and not self._has_manual_profile_lock()
+        ):
             self._schedule_session_idle_timeout()
 
     async def async_handle_jbl_event(
@@ -307,6 +353,7 @@ class AutoEqualizerCoordinator:
 
         if entity_id in (caps.source, caps.play_medium, caps.audio_format):
             await self._handle_source_or_format_change(
+                entity_id=entity_id,
                 is_source_change=(entity_id in (caps.source, caps.play_medium)),
                 old_val=old_val,
                 new_val=new_val,
@@ -347,36 +394,85 @@ class AutoEqualizerCoordinator:
             self._post_wake_grace_until = self._monotonic() + self._post_wake_grace_s
             self._schedule_wake_reconcile()
 
+    def _is_play_medium_shadowing_source(self) -> bool:
+        """Return True while play_medium is active or temporarily unavailable."""
+        if self.adapter.read_play_medium() is not None:
+            return True
+        play_medium_id = self.adapter.capabilities.play_medium
+        if not play_medium_id:
+            return False
+        state = self.hass.states.get(play_medium_id)
+        return state is not None and state.state.strip().casefold() == "unavailable"
+
     async def _handle_source_or_format_change(
         self,
         *,
+        entity_id: str,
         is_source_change: bool,
         old_val: str | None,
         new_val: str | None,
     ) -> None:
+        # When play_medium is active or temporarily unavailable, caps.source is
+        # shadowed and cannot drive effective source transitions.
+        is_effective_source_change = is_source_change and not (
+            entity_id == self.adapter.capabilities.source
+            and self._is_play_medium_shadowing_source()
+        )
+        source_changed = False
+        if is_effective_source_change:
+            old_src = normalize_source(old_val)
+            new_src = normalize_source(new_val)
+            if (
+                entity_id == self.adapter.capabilities.play_medium
+                and new_src is None
+                and (new_val or "").strip().casefold() != "unavailable"
+            ):
+                new_src = normalize_source(self.adapter.read_effective_source())
+            if self._last_effective_source is None and old_src is not None:
+                self._last_effective_source = old_src
+            prev_src = self._last_effective_source
+            if new_src is not None:
+                self._last_effective_source = new_src
+            source_changed = (
+                new_src is not None and prev_src is not None and new_src != prev_src
+            )
+
         eligible = self._active_eligible_music()
         if eligible is not None:
             self._cancel_handle("_pause_grace_handle")
-            self._cancel_handle("_idle_handle")
-            if self._mode in (DurableMode.MOVIE_PASSIVE, DurableMode.IDLE):
+            if not (
+                self._has_manual_profile_lock()
+                and self.adapter.read_power_state() == "off"
+            ):
+                self._cancel_handle("_idle_handle")
+            if source_changed and self._has_manual_profile_lock():
+                self._cancel_handle("_idle_handle")
+                self._bump_generation()
+                self._manual_profile = None
+                self._expected_profile = None
+                self._mode = DurableMode.IDLE
+                self._notify()
+            if (
+                self._mode in (DurableMode.MOVIE_PASSIVE, DurableMode.IDLE)
+                and not self._has_manual_profile_lock()
+            ):
                 self._schedule_music_decision(eligible, immediate=False)
             return
 
         if self._is_video_active():
-            if not is_source_change and self._pause_grace_handle is not None:
+            if self._has_manual_profile_lock() and not source_changed:
+                return
+            if not is_effective_source_change and self._pause_grace_handle is not None:
                 return
             await self._enter_movie_passive()
             return
 
-        if not is_source_change:
+        if not is_effective_source_change:
             return
 
-        old_src = normalize_source(old_val)
-        new_src = normalize_source(new_val)
-        if (
-            new_src is not None
-            and new_src != old_src
-            and self._mode in (DurableMode.MOVIE_PASSIVE, DurableMode.MANUAL_OVERRIDE)
+        if source_changed and (
+            self._mode in (DurableMode.MOVIE_PASSIVE, DurableMode.MANUAL_OVERRIDE)
+            or self._has_manual_profile_lock()
         ):
             self._reset_to_idle(DecisionReason.NO_DIFF_NOOP)
 
@@ -399,6 +495,7 @@ class AutoEqualizerCoordinator:
             or self._dry_run
             or self._active_profile == ActiveProfile.UNCONVERGED
             or self._expected_profile is None
+            or self._has_manual_profile_lock()
             or self.adapter.read_power_state() != "on"
         ):
             return
@@ -416,7 +513,11 @@ class AutoEqualizerCoordinator:
             self._notify()
 
     def _maybe_schedule_unconverged_recovery(self) -> None:
-        if self._dry_run or self.adapter.read_power_state() != "on":
+        if (
+            self._dry_run
+            or self._has_manual_profile_lock()
+            or self.adapter.read_power_state() != "on"
+        ):
             return
         if self._mode == DurableMode.MUSIC_ACTIVE and (
             self._active_profile == ActiveProfile.UNCONVERGED
@@ -435,17 +536,92 @@ class AutoEqualizerCoordinator:
             self._spawn_bg_task(self._restore_cinema_profile(generation))
 
     async def async_reset_override(self) -> None:
-        """Clear manual override and re-evaluate immediately if music plays."""
+        """Clear manual override and re-evaluate immediately if active."""
         if not self._enabled or self._shutting_down:
             return
+        self._cancel_decision_task()
+        self._cancel_handle("_idle_handle")
+        self._cancel_handle("_wake_reconcile_handle")
+        self._bump_generation()
+        self._manual_profile = None
         if self._mode == DurableMode.MANUAL_OVERRIDE:
             self._mode = DurableMode.IDLE
         self._last_reason = DecisionReason.MANUAL_RESET
-        self._notify()
 
         eligible = self._active_eligible_music()
         if eligible is not None:
+            self._notify()
             self._schedule_music_decision(eligible, immediate=True)
+            return
+
+        if self._is_video_active() and self.adapter.read_power_state() == "on":
+            await self._enter_movie_passive()
+            return
+
+        self._notify()
+
+    async def async_select_profile(self, option: str) -> None:
+        """Force a manual acoustic profile or return to automatic mode."""
+        if not self._enabled or self._shutting_down:
+            return
+        if option == MANUAL_PROFILE_AUTO:
+            await self.async_reset_override()
+            return
+
+        target_id = ProfileId(option)
+        profile = self._profiles[target_id]
+
+        power = self.adapter.read_power_state()
+        if power == "off":
+            self._last_source = "manual"
+            self._last_latency_ms = 0
+            self._last_reason = DecisionReason.SOUNDBAR_OFF
+            self._last_error = None
+            self._notify()
+            return
+        if power != "on" or self.adapter.compute_diff(profile) is None:
+            self._last_source = "manual"
+            self._last_latency_ms = 0
+            self._last_reason = DecisionReason.SOUNDBAR_UNAVAILABLE
+            self._last_error = None
+            self._notify()
+            return
+
+        self._cancel_decision_task()
+        self._cancel_handle("_idle_handle")
+        self._cancel_handle("_pause_grace_handle")
+        self._cancel_handle("_wake_reconcile_handle")
+        generation = self._bump_generation()
+        self._pending_manual_gen = generation
+        try:
+            result = await self._apply_with_settle(profile, generation)
+        finally:
+            if self._pending_manual_gen == generation:
+                self._pending_manual_gen = None
+        if not self._is_generation_active(generation):
+            return
+
+        self._last_source = "manual"
+        self._last_latency_ms = 0
+        self._last_reason = result.reason
+        if result.succeeded:
+            self._mode = DurableMode.MANUAL_OVERRIDE
+            self._manual_profile = target_id
+            self._expected_profile = None
+            self._active_profile = ActiveProfile(target_id.value)
+            self._last_error = None
+        elif result.reason == DecisionReason.WRITE_ERROR_UNCONVERGED:
+            self._mode = DurableMode.MANUAL_OVERRIDE
+            self._manual_profile = target_id
+            self._expected_profile = None
+            self._active_profile = ActiveProfile.UNCONVERGED
+            self._last_error = result.error
+        elif result.reason in (
+            DecisionReason.SOUNDBAR_OFF,
+            DecisionReason.SOUNDBAR_UNAVAILABLE,
+        ):
+            self._last_error = None
+        self._notify()
 
     async def async_invalidate_current_cache(self) -> None:
         """Invalidate current track cache entry and re-evaluate when active."""
@@ -462,9 +638,14 @@ class AutoEqualizerCoordinator:
         self._notify()
 
         eligible = self._active_eligible_music()
-        if eligible is not None and self._mode in (
-            DurableMode.MUSIC_ACTIVE,
-            DurableMode.IDLE,
+        if (
+            eligible is not None
+            and not self._has_manual_profile_lock()
+            and self._mode
+            in (
+                DurableMode.MUSIC_ACTIVE,
+                DurableMode.IDLE,
+            )
         ):
             self._schedule_music_decision(eligible, immediate=True)
 
@@ -650,6 +831,7 @@ class AutoEqualizerCoordinator:
 
         previous_mode = self._mode
         self._mode = DurableMode.MOVIE_PASSIVE
+        self._manual_profile = None
         self._expected_profile = None
         self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
 
@@ -726,6 +908,7 @@ class AutoEqualizerCoordinator:
             or self._mode != DurableMode.MUSIC_ACTIVE
             or expected is None
             or self._active_eligible_music() is None
+            or self._has_manual_profile_lock()
             or (self._decision_task is not None and not self._decision_task.done())
         ):
             return
@@ -798,6 +981,7 @@ class AutoEqualizerCoordinator:
         self._cancel_handle("_idle_handle")
         self._cancel_handle("_wake_reconcile_handle")
         self._bump_generation()
+        self._manual_profile = None
         self._expected_profile = None
         self._mode = DurableMode.IDLE
         self._last_reason = reason

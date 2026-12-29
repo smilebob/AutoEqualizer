@@ -1,7 +1,7 @@
 # AutoEqualizer — Intégration Home Assistant (HACS) pour JBL Bar (série JBL One)
 
 *   **Author :** smilebob
-*   **Status :** Implemented (v0.3.1)
+*   **Status :** Implemented (v0.4.0)
 *   **Date :** 2026-12-28
 
 --------------------------------------------------------------------------------
@@ -10,7 +10,7 @@
 
 AutoEqualizer est une intégration custom Home Assistant en Python, distribuée via HACS (*Home Assistant Community Store*) depuis le dépôt GitHub personnel de l'auteur (`smilebob/AutoEqualizer`, licence `GPL-3.0-or-later`). Elle adapte automatiquement les réglages audio d'une barre de son **JBL Bar série JBL One (Bar 300, 500, 700, 800, 1000, 1300 et 1300X, MK1 & MK2)** pilotée localement par [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar) en fonction de l'audio en cours de lecture (musique, podcasts, radios).
 
-L'intégration observe une liste configurée de lecteurs `media_player` et classe le contenu via l'action native Home Assistant [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) vers un catalogue fermé de **7 profils audio actifs nommés** (complétés par `neutral`, le signal `unknown` et le profil fixe `cinema`), déclinés en **3 classes matérielles** (`subwoofer`, `flagship`, `compact`). Les résultats validés sont mis en cache localement dans `.storage` avec versionnement de taxonomie (`CACHE_TAXONOMY_VERSION = 2`). AutoEqualizer n'écrit sur la barre que le différentiel entre l'état courant observé et le profil cible, cède la main sur retouche manuelle pour la session musicale en cours, et restaure le profil fixe « Cinéma » dès qu'une source vidéo/TV démarre (y compris depuis `idle`).
+L'intégration observe une liste configurée de lecteurs `media_player` et classe le contenu via l'action native Home Assistant [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) vers un catalogue fermé de **11 profils audio actifs nommés** (complétés par le profil manuel `night_music`, `neutral`, le signal `unknown` et le profil fixe `cinema`), déclinés en **3 classes matérielles** (`subwoofer`, `flagship`, `compact`). Les résultats validés sont mis en cache localement dans `.storage` avec versionnement de taxonomie (`CACHE_TAXONOMY_VERSION = 3`). AutoEqualizer n'écrit sur la barre que le différentiel entre l'état courant observé et le profil cible, permet de personnaliser les courbes dans l'Options Flow (`-12.0..+12.0 dB`, pas `0.5 dB`), expose `select.autoequalizer_profile` (`auto` + forçage manuel non restauré), cède la main sur retouche manuelle pour la session musicale en cours, et restaure le profil fixe « Cinéma » dès qu'une source vidéo/TV démarre (y compris depuis `idle`).
 
 ## The Problem
 
@@ -105,7 +105,7 @@ L'intégration `auto_equalizer` (`custom_components/auto_equalizer/`) sépare le
 *   [`classifier.py`](../../custom_components/auto_equalizer/classifier.py) — client `ai_task.generate_data` orienté portée (`album`/`series`/`track`).
 *   [`adapter_jbl.py`](../../custom_components/auto_equalizer/adapter_jbl.py) — découverte dynamique `entity_registry` et écritures sérialisées protégées par `asyncio.Lock`.
 *   [`coordinator.py`](../../custom_components/auto_equalizer/coordinator.py) — FSM 4 modes durables, réconciliation post-réveil et reprise après `unavailable`/`unknown`.
-*   [`config_flow.py`](../../custom_components/auto_equalizer/config_flow.py), [`switch.py`](../../custom_components/auto_equalizer/switch.py), [`sensor.py`](../../custom_components/auto_equalizer/sensor.py), [`button.py`](../../custom_components/auto_equalizer/button.py) — UI Home Assistant.
+*   [`config_flow.py`](../../custom_components/auto_equalizer/config_flow.py), [`switch.py`](../../custom_components/auto_equalizer/switch.py), [`sensor.py`](../../custom_components/auto_equalizer/sensor.py), [`button.py`](../../custom_components/auto_equalizer/button.py), [`select.py`](../../custom_components/auto_equalizer/select.py) — UI Home Assistant.
 
 ```text
 +-------------------------------------------------------------------------+
@@ -328,7 +328,7 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
         *   `(profile_id == "unknown", toute confiance)` ou `(tout profil, confidence == "ambiguous")` → **ne pas appliquer, ne pas mettre en cache persistant**, enregistrer la clé dans une **déduplication négative bornée en mémoire** (200 clés max, vidée sur `button.invalidate_cache` ou redémarrage) pour éviter les appels répétés sur un flux ambigu (`low_confidence_noop`, `consecutive_errors = 0`).
         *   Exceptions `(TimeoutError, HomeAssistantError, ServiceNotFound, vol.Invalid, KeyError, TypeError, ValueError)` ou payload invalide → `api_error_noop`, incrément de `consecutive_errors` ; après `3` erreurs consécutives, armement de `cooldown_until` exponentiel (`60 s`, `120 s`, ..., max `900 s`, raison `api_error_noop` pendant le cooldown).
 *   **Cache persistant (`.storage/auto_equalizer_cache_{entry_id}` via [`cache.py`](../../custom_components/auto_equalizer/cache.py) et `homeassistant.helpers.storage.Store`) :**
-    *   Isolé par `entry.entry_id` pour prévenir toute course multi-entrées (`STORAGE_VERSION = 1`, `CACHE_TAXONOMY_VERSION = 2`).
+    *   Isolé par `entry.entry_id` pour prévenir toute course multi-entrées (`STORAGE_VERSION = 1`, `CACHE_TAXONOMY_VERSION = 3`).
     *   **Migration de taxonomie :** si `data.get("taxonomy_version") != CACHE_TAXONOMY_VERSION`, le cache obsolète est réinitialisé à vide, marqué `_dirty = True` et reprogrammé via `async_delay_save`.
     *   **Normalisation ([`trigger.py`](../../custom_components/auto_equalizer/trigger.py)) :** Unicode NFKC, `casefold`, espaces réduits, troncature à `200` caractères par composante. `EDITION_SUFFIX_RE` s'applique uniquement sur `album` (retire `remaster|deluxe|anniversary|expanded|edition` sans retirer `live` ni `mono`). `_strip_opaque_url()` neutralise par champ toute URL brute correspondant à `OPAQUE_STREAM_RE` (`^(https?|rtsp)://`) ; l'entrée n'est marquée `is_opaque` que si aucune identité propre ne subsiste parmi `(title, album, series_title, channel)`.
     *   **Clé composite string (compatible JSON) :**
@@ -438,7 +438,7 @@ Afin d'éviter les états bloquants et de limiter les écritures dans Home Assis
     *   Empreinte disque bornée : `≤ 2 Mo` estimés pour `5 000` entrées JSON dans `.storage/auto_equalizer_cache_{entry_id}`, écrit uniquement sur miss/invalidation (`Store.async_delay_save`, `30 s`) et sur arrêt propre si `_dirty` est vrai.
 *   **Déploiement, compatibilité et retour arrière :**
     *   Distribution HACS (`hacs.json` exigeant `Home Assistant >= 2025.8.0`), licence `GPL-3.0-or-later`, icônes de marque `brand/icon.png` (256px) et `brand/icon@2x.png` (512px), et validation CI GitHub Actions (`.github/workflows/validate.yml` : `hassfest` + `hacs/action`).
-    *   Versionnement `0.3.1` (`manifest.json` avec clés triées `domain`, `name`, puis ordre alphabétique pour `hassfest`, et `pyproject.toml`), `ConfigEntry` (`VERSION = 1`), store (`STORAGE_VERSION = 1`), et taxonomie de cache (`CACHE_TAXONOMY_VERSION = 2`).
+    *   Versionnement `0.4.0` (`manifest.json` avec clés triées `domain`, `name`, puis ordre alphabétique pour `hassfest`, et `pyproject.toml`), `ConfigEntry` (`VERSION = 1`), store (`STORAGE_VERSION = 1`), et taxonomie de cache (`CACHE_TAXONOMY_VERSION = 3`).
     *   La désactivation de `switch.auto_equalizer_enabled` ou la désinstallation de l'intégration laisse les entités `SH1FT-W/jbl-bar` et la barre de son intactes.
 
 ## Future Improvements
@@ -462,7 +462,7 @@ Le périmètre **v1** couvre le backend natif `ai_task.generate_data`, les 5 pro
 
 #### 2. `custom_components/auto_equalizer/manifest.json` (Create)
 *   **Type / Scope :** Manifest Home Assistant.
-*   **Proposed Changes :** JSON exact (clés triées pour `hassfest`) : `{"domain": "auto_equalizer", "name": "AutoEqualizer", "after_dependencies": ["jbl_bar", "ai_task"], "codeowners": ["@smilebob"], "config_flow": true, "dependencies": [], "documentation": "https://github.com/smilebob/AutoEqualizer", "iot_class": "local_push", "issue_tracker": "https://github.com/smilebob/AutoEqualizer/issues", "requirements": [], "version": "0.3.1"}`.
+*   **Proposed Changes :** JSON exact (clés triées pour `hassfest`) : `{"domain": "auto_equalizer", "name": "AutoEqualizer", "after_dependencies": ["jbl_bar", "ai_task"], "codeowners": ["@smilebob"], "config_flow": true, "dependencies": [], "documentation": "https://github.com/smilebob/AutoEqualizer", "iot_class": "local_push", "issue_tracker": "https://github.com/smilebob/AutoEqualizer/issues", "requirements": [], "version": "0.4.0"}`.
 
 #### 3. `custom_components/auto_equalizer/__init__.py` (Create — squelette minimal, complété à l'Étape 4)
 *   **Type / Scope :** Package Python Home Assistant.

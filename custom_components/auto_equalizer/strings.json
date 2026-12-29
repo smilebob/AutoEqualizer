@@ -30,6 +30,13 @@
     "step": {
       "init": {
         "title": "AutoEqualizer options",
+        "menu_options": {
+          "general": "General settings",
+          "select_profile": "Customize EQ curves"
+        }
+      },
+      "general": {
+        "title": "General settings",
         "data": {
           "source_media_players": "Source media players",
           "ai_task_entity_id": "AI Task entity",
@@ -39,10 +46,32 @@
           "allow_music_on_video_sources": "Players allowed to play music on video sources",
           "hardware_profile": "Soundbar hardware profile"
         }
+      },
+      "select_profile": {
+        "title": "Select profile to customize",
+        "description": "Choose an acoustic profile whose 7-band EQ curve you want to adjust. Cinema remains fixed at flat 0.0 dB with Smart Mode enabled.",
+        "data": {
+          "profile_id": "Acoustic profile"
+        }
+      },
+      "edit_profile": {
+        "title": "Edit EQ curve: {profile}",
+        "description": "Adjust the 7 EQ bands (-12.0 to +12.0 dB, step 0.5 dB). Warning: gains above +3.0 dB may trigger DSP limiting or clipping at high volume.",
+        "data": {
+          "eq_125": "125 Hz (Sub/Bass)",
+          "eq_250": "250 Hz (Upper bass / Warmth)",
+          "eq_500": "500 Hz (Lower midrange)",
+          "eq_1000": "1 kHz (Midrange)",
+          "eq_2000": "2 kHz (Upper midrange / Presence)",
+          "eq_4000": "4 kHz (Brilliance)",
+          "eq_8000": "8 kHz (Air / Treble)",
+          "reset_default": "Reset profile to hardware default"
+        }
       }
     },
     "error": {
-      "no_media_player_selected": "Select at least one media_player source."
+      "no_media_player_selected": "Select at least one media_player source.",
+      "invalid_profile": "Select a valid editable acoustic profile."
     }
   },
   "selector": {
@@ -52,9 +81,48 @@
         "flagship": "Flagship 12\" / Dual-8\" Sub (Bar 1300 MK2, Bar 1300X)",
         "compact": "Compact / No Subwoofer (Bar 300 MK1 & MK2)"
       }
+    },
+    "editable_profile": {
+      "options": {
+        "classical_orchestral": "Classical / Orchestral",
+        "jazz_acoustic": "Jazz / Acoustic",
+        "pop_vocal": "Pop / Vocal",
+        "rock_metal": "Rock / Metal",
+        "hip_hop_urban": "Hip-Hop / Urban",
+        "electronic_bass": "Electronic / Bass",
+        "vocal_spoken": "Spoken / Podcast",
+        "ambient_chill": "Ambient / Chill",
+        "cinematic_epic": "Cinematic / Epic",
+        "reggae_dub": "Reggae / Dub",
+        "latin_groove": "Latin / Groove",
+        "night_music": "Night Music (manual)",
+        "neutral": "Neutral"
+      }
     }
   },
   "entity": {
+    "select": {
+      "profile": {
+        "name": "Profile",
+        "state": {
+          "auto": "Auto",
+          "classical_orchestral": "Classical / Orchestral",
+          "jazz_acoustic": "Jazz / Acoustic",
+          "pop_vocal": "Pop / Vocal",
+          "rock_metal": "Rock / Metal",
+          "hip_hop_urban": "Hip-Hop / Urban",
+          "electronic_bass": "Electronic / Bass",
+          "vocal_spoken": "Spoken / Podcast",
+          "ambient_chill": "Ambient / Chill",
+          "cinematic_epic": "Cinematic / Epic",
+          "reggae_dub": "Reggae / Dub",
+          "latin_groove": "Latin / Groove",
+          "night_music": "Night Music",
+          "neutral": "Neutral",
+          "cinema": "Cinema"
+        }
+      }
+    },
     "switch": {
       "enabled": {
         "name": "Enabled"
@@ -74,6 +142,11 @@
           "hip_hop_urban": "Hip-Hop / Urban",
           "electronic_bass": "Electronic / Bass",
           "vocal_spoken": "Spoken / Podcast",
+          "ambient_chill": "Ambient / Chill",
+          "cinematic_epic": "Cinematic / Epic",
+          "reggae_dub": "Reggae / Dub",
+          "latin_groove": "Latin / Groove",
+          "night_music": "Night Music",
           "neutral": "Neutral",
           "cinema": "Cinema",
           "unconverged": "Unconverged",

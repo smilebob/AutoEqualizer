@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -35,13 +36,25 @@ from .const import (
     CONF_DEBOUNCE_MISS_S,
     CONF_HARDWARE_PROFILE,
     CONF_JBL_DEVICE_ID,
+    CONF_PROFILE_OVERRIDES,
     CONF_RESTORE_CINEMA,
     CONF_SOURCE_MEDIA_PLAYERS,
     CONF_VIDEO_SOURCES,
     DEFAULT_DEBOUNCE_MISS_S,
     DEFAULT_VIDEO_SOURCES,
     DOMAIN,
+    EQ_BANDS,
+    EQ_MAX_DB,
+    EQ_MIN_DB,
+    EQ_STEP_DB,
     HardwareProfile,
+    ProfileId,
+)
+from .profiles import (
+    EDITABLE_PROFILES,
+    apply_profile_overrides,
+    get_profiles,
+    snap_eq_gain,
 )
 
 _COMPACT_MODEL_RE = re.compile(r"(?<!\d)300(?:[\s_-]*mk[\s_-]*[12])?(?![\da-z])")
@@ -208,6 +221,7 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_HARDWARE_PROFILE,
                             self._suggested_hardware_profile,
                         ),
+                        CONF_PROFILE_OVERRIDES: {},
                     },
                 )
 
@@ -252,26 +266,160 @@ class AutoEqualizerConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class AutoEqualizerOptionsFlow(OptionsFlowWithReload):
-    """Options flow that reloads the integration automatically on save."""
+    """Options flow with menu for general settings and EQ curve overrides."""
+
+    _selected_profile: ProfileId | None = None
+
+    def _resolve_hardware_profile(self) -> HardwareProfile:
+        """Resolve configured hardware profile, defaulting to SUBWOOFER."""
+        raw_hw = self.config_entry.options.get(
+            CONF_HARDWARE_PROFILE, HardwareProfile.SUBWOOFER.value
+        )
+        try:
+            return HardwareProfile(raw_hw)
+        except ValueError:
+            return HardwareProfile.SUBWOOFER
+
+    def _read_profile_overrides(self) -> dict[str, dict[str, float]]:
+        """Return a shallow mutable copy of persisted profile overrides."""
+        raw = self.config_entry.options.get(CONF_PROFILE_OVERRIDES)
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            k: dict(v)
+            for k, v in raw.items()
+            if isinstance(k, str) and isinstance(v, Mapping)
+        }
 
     async def async_step_init(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Manage AutoEqualizer runtime options."""
+        """Show options menu."""
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["general", "select_profile"],
+        )
+
+    async def async_step_general(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Manage AutoEqualizer runtime options without wiping EQ overrides."""
         errors: dict[str, str] = {}
         if user_input is not None:
             players: list[str] = user_input.get(CONF_SOURCE_MEDIA_PLAYERS, [])
             if not players:
                 errors["base"] = "no_media_player_selected"
             else:
-                return self.async_create_entry(data=user_input)
+                return self.async_create_entry(
+                    data={**self.config_entry.options, **user_input}
+                )
 
         defaults = (
             user_input if user_input is not None else dict(self.config_entry.options)
         )
         return self.async_show_form(
-            step_id="init",
+            step_id="general",
             data_schema=_options_schema(defaults),
             errors=errors,
+        )
+
+    async def async_step_select_profile(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Select which editable acoustic profile curve to customize."""
+        errors: dict[str, str] = {}
+        editable_values = {profile.value for profile in EDITABLE_PROFILES}
+        if user_input is not None:
+            raw_id = user_input.get("profile_id")
+            if isinstance(raw_id, str) and raw_id in editable_values:
+                self._selected_profile = ProfileId(raw_id)
+                return await self.async_step_edit_profile()
+            errors["profile_id"] = "invalid_profile"
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    "profile_id",
+                    default=EDITABLE_PROFILES[0].value,
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[profile.value for profile in EDITABLE_PROFILES],
+                        translation_key="editable_profile",
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="select_profile",
+            data_schema=schema,
+            errors=errors,
+        )
+
+    async def async_step_edit_profile(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Edit 7-band EQ gains (-12..+12 dB, step 0.5 dB) or reset to default."""
+        profile_id = self._selected_profile
+        if profile_id is None:
+            return await self.async_step_select_profile()
+
+        hardware_profile = self._resolve_hardware_profile()
+        base_profiles = get_profiles(hardware_profile)
+        overrides = self._read_profile_overrides()
+
+        if user_input is not None:
+            updated_overrides = dict(overrides)
+            reset_default = bool(user_input.get("reset_default", False))
+            if reset_default:
+                updated_overrides.pop(profile_id.value, None)
+            else:
+                base_bands = base_profiles[profile_id].bands_db
+                sparse_bands = {
+                    str(hz): snapped
+                    for hz in EQ_BANDS
+                    if (snapped := snap_eq_gain(float(user_input[f"eq_{hz}"])))
+                    != base_bands[hz]
+                }
+                if not sparse_bands:
+                    updated_overrides.pop(profile_id.value, None)
+                else:
+                    updated_overrides[profile_id.value] = sparse_bands
+            return self.async_create_entry(
+                data={
+                    **self.config_entry.options,
+                    CONF_PROFILE_OVERRIDES: updated_overrides,
+                }
+            )
+
+        effective_profile = apply_profile_overrides(base_profiles, overrides)[
+            profile_id
+        ]
+        schema_fields: dict[Any, Any] = {
+            vol.Required(
+                f"eq_{hz}",
+                default=effective_profile.bands_db[hz],
+            ): vol.All(
+                NumberSelector(
+                    NumberSelectorConfig(
+                        min=EQ_MIN_DB,
+                        max=EQ_MAX_DB,
+                        step=EQ_STEP_DB,
+                        mode=NumberSelectorMode.SLIDER,
+                        unit_of_measurement="dB",
+                    )
+                ),
+                vol.Coerce(float),
+                vol.Range(min=EQ_MIN_DB, max=EQ_MAX_DB),
+            )
+            for hz in EQ_BANDS
+        }
+        schema_fields[vol.Required("reset_default", default=False)] = BooleanSelector()
+        return self.async_show_form(
+            step_id="edit_profile",
+            data_schema=vol.Schema(schema_fields),
+            description_placeholders={"profile": profile_id.value},
         )

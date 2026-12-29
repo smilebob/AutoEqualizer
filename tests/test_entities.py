@@ -6,7 +6,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.auto_equalizer.const import ActiveProfile, DurableMode
+from custom_components.auto_equalizer.const import (
+    MANUAL_PROFILE_AUTO,
+    ActiveProfile,
+    DurableMode,
+    ProfileId,
+)
 from custom_components.auto_equalizer.sensor import AutoEqualizerModeSensor
 
 from .conftest import make_config_entry, setup_jbl_device
@@ -25,7 +30,7 @@ async def test_setup_entry_not_ready_when_jbl_incomplete(hass: HomeAssistant) ->
 
 
 async def test_entities_setup_controls_and_unload(hass: HomeAssistant) -> None:
-    """Setup creates all 6 entities with expected defaults and unloads cleanly."""
+    """Setup creates all 7 entities with expected defaults and unloads cleanly."""
     device_id = await setup_jbl_device(hass)
     entry = make_config_entry(device_id)
     entry.add_to_hass(hass)
@@ -35,19 +40,63 @@ async def test_entities_setup_controls_and_unload(hass: HomeAssistant) -> None:
 
     registry = er.async_get(hass)
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entities) == 6
+    assert len(entities) == 7
     by_uid = {ent.unique_id: ent.entity_id for ent in entities}
 
     enabled_id = by_uid[f"{entry.entry_id}_enabled"]
     dry_run_id = by_uid[f"{entry.entry_id}_dry_run"]
     profile_id = by_uid[f"{entry.entry_id}_active_profile"]
     mode_id = by_uid[f"{entry.entry_id}_mode"]
+    select_id = by_uid[f"{entry.entry_id}_profile"]
     reset_btn = by_uid[f"{entry.entry_id}_reset_override"]
     invalidate_btn = by_uid[f"{entry.entry_id}_invalidate_cache"]
 
     assert hass.states.get(enabled_id).state == "on"  # type: ignore[union-attr]
     assert hass.states.get(dry_run_id).state == "on"  # type: ignore[union-attr]
     assert hass.states.get(profile_id).state == ActiveProfile.NONE.value  # type: ignore[union-attr]
+    assert hass.states.get(mode_id).state == DurableMode.IDLE.value  # type: ignore[union-attr]
+    assert hass.states.get(select_id).state == MANUAL_PROFILE_AUTO  # type: ignore[union-attr]
+    assert select_id == "select.autoequalizer_profile"
+    assert hass.states.get(select_id).attributes["options"] == [  # type: ignore[union-attr]
+        MANUAL_PROFILE_AUTO,
+        *(profile.value for profile in ProfileId),
+    ]
+    mode_entry = registry.async_get(mode_id)
+    select_entry = registry.async_get(select_id)
+    assert mode_entry is not None and select_entry is not None
+    assert select_entry.device_id == mode_entry.device_id
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": select_id, "option": "night_music"},
+        blocking=True,
+    )
+    assert hass.states.get(select_id).state == "night_music"  # type: ignore[union-attr]
+    assert hass.states.get(mode_id).state == DurableMode.MANUAL_OVERRIDE.value  # type: ignore[union-attr]
+    assert hass.states.get(profile_id).state == ActiveProfile.NIGHT_MUSIC.value  # type: ignore[union-attr]
+
+    # Reloading config entry resets non-restored select to 'auto' and mode to 'idle'
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(select_id).state == MANUAL_PROFILE_AUTO  # type: ignore[union-attr]
+    assert hass.states.get(mode_id).state == DurableMode.IDLE.value  # type: ignore[union-attr]
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": select_id, "option": "night_music"},
+        blocking=True,
+    )
+    assert hass.states.get(select_id).state == "night_music"  # type: ignore[union-attr]
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": select_id, "option": MANUAL_PROFILE_AUTO},
+        blocking=True,
+    )
+    assert hass.states.get(select_id).state == MANUAL_PROFILE_AUTO  # type: ignore[union-attr]
     assert hass.states.get(mode_id).state == DurableMode.IDLE.value  # type: ignore[union-attr]
 
     assert AutoEqualizerModeSensor._unrecorded_attributes == frozenset(

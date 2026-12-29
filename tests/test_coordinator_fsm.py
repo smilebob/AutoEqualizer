@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Any
 
+import pytest
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 
@@ -16,9 +18,11 @@ from custom_components.auto_equalizer.cache import ClassificationCache
 from custom_components.auto_equalizer.classifier import AiTaskClassifier
 from custom_components.auto_equalizer.const import (
     DEFAULT_VIDEO_SOURCES,
+    MANUAL_PROFILE_AUTO,
     ActiveProfile,
     DecisionReason,
     DurableMode,
+    ProfileId,
 )
 from custom_components.auto_equalizer.coordinator import (
     AutoEqualizerCoordinator,
@@ -42,6 +46,7 @@ async def _build_coordinator(
     allow_music_on_video: frozenset[str] = frozenset(),
     ai_responses: Any = None,
     clock: FakeClock | None = None,
+    profile_overrides: Mapping[str, Mapping[str, float]] | None = None,
 ) -> tuple[AutoEqualizerCoordinator, ServiceRecorder, list[dict[str, Any]], FakeClock]:
     device_id = await setup_jbl_device(hass)
     caps = discover_jbl_capabilities(hass, device_id)
@@ -62,6 +67,7 @@ async def _build_coordinator(
         allow_music_on_video_sources=allow_music_on_video,
         debounce_miss_s=0.02,
         restore_cinema=restore_cinema,
+        profile_overrides=profile_overrides or {},
     )
     coordinator = AutoEqualizerCoordinator(
         hass,
@@ -920,4 +926,551 @@ async def test_idle_to_movie_restores_cinema_eq_even_when_smart_mode_already_on(
         hass, coordinator, "sensor.jbl_bar_1000_audio_format", "ATMOS", is_jbl=True
     )
     assert recorder.calls == []
+    await coordinator.async_shutdown()
+
+
+async def test_select_profile_lifecycle_overrides_and_errors(
+    hass: HomeAssistant,
+) -> None:
+    """Manual select applies overrides, validates options, handles errors & disabled."""
+    coordinator, recorder, _, _ = await _build_coordinator(
+        hass,
+        profile_overrides={ProfileId.NIGHT_MUSIC.value: {"125": -10.0, "8000": 6.0}},
+    )
+
+    with pytest.raises(ValueError):
+        await coordinator.async_select_profile("not_a_profile")
+
+    # Force night_music from IDLE writes custom override to JBL
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.active_profile == ActiveProfile.NIGHT_MUSIC
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    assert coordinator.last_source == "manual"
+    assert coordinator.last_latency_ms == 0
+    assert coordinator.last_error is None
+    assert hass.states.get("number.jbl_bar_1000_eq_125_hz").state == "-10.0"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_8000_hz").state == "6.0"  # type: ignore[union-attr]
+
+    # Force cinema manually enables smart_mode
+    await coordinator.async_select_profile(ProfileId.CINEMA.value)
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+
+    # WRITE_ERROR_UNCONVERGED sets _last_error; subsequent success clears it
+    recorder.calls.clear()
+    recorder.fail_on_call = recorder._call_count + 1
+    await coordinator.async_select_profile(ProfileId.REGGAE_DUB.value)
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.active_profile == ActiveProfile.UNCONVERGED
+    assert coordinator.last_decision_reason == DecisionReason.WRITE_ERROR_UNCONVERGED
+    assert coordinator.last_error is not None
+
+    recorder.fail_on_call = None
+    await coordinator.async_select_profile(ProfileId.REGGAE_DUB.value)
+    assert coordinator.active_profile == ActiveProfile.REGGAE_DUB
+    assert coordinator.last_error is None
+
+    # Returning to auto from IDLE clears manual profile
+    await coordinator.async_select_profile(MANUAL_PROFILE_AUTO)
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert coordinator.last_decision_reason == DecisionReason.MANUAL_RESET
+
+    # Disabled coordinator clears active manual profile and ignores selects
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    coordinator.set_enabled(False)
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    await coordinator.async_select_profile(MANUAL_PROFILE_AUTO)
+    assert coordinator.last_decision_reason == DecisionReason.DISABLED_NOOP
+    await coordinator.async_shutdown()
+
+
+async def test_select_profile_from_music_active_cancels_task_and_holds(
+    hass: HomeAssistant,
+) -> None:
+    """Manual select cancels _decision_task and prevents track clobber."""
+    coordinator, _, ai_calls, _ = await _build_coordinator(hass)
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {"media_artist": "Beethoven", "media_album_name": "Sym 9", "media_title": "1"},
+    )
+    await asyncio.sleep(0.06)
+    assert coordinator.mode == DurableMode.MUSIC_ACTIVE
+    assert coordinator._expected_profile is not None
+
+    gate = asyncio.Event()
+
+    async def _slow_decision() -> None:
+        await gate.wait()
+
+    pending_task = coordinator.hass.async_create_task(_slow_decision())
+    coordinator._decision_task = pending_task
+
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await asyncio.sleep(0)
+    assert pending_task.cancelled()
+    assert coordinator._expected_profile is None
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    calls_before = len(ai_calls)
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {"media_artist": "Daft Punk", "media_album_name": "RAM", "media_title": "Get"},
+    )
+    await asyncio.sleep(0.06)
+    assert len(ai_calls) == calls_before
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Real source change while eligible music is playing clears _manual_profile
+    # and re-evaluates the playing track (fixture starts on "Bluetooth")
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "AIRPLAY", is_jbl=True
+    )
+    await asyncio.sleep(0.06)
+    assert coordinator.mode == DurableMode.MUSIC_ACTIVE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert len(ai_calls) == calls_before + 1
+
+    # Source change while power=="off" and _idle_handle armed clears both
+    # _idle_handle and stale _expected_profile
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await _emit_state(
+        hass, coordinator, "switch.jbl_bar_1000_power", "off", is_jbl=True
+    )
+    assert coordinator._idle_handle is not None
+    coordinator._expected_profile = coordinator._profiles[
+        ProfileId.CLASSICAL_ORCHESTRAL
+    ]
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "BLUETOOTH", is_jbl=True
+    )
+    assert coordinator._idle_handle is None
+    assert coordinator._expected_profile is None
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    await coordinator.async_shutdown()
+
+
+async def test_shadowed_source_ignored_when_play_medium_active(
+    hass: HomeAssistant,
+) -> None:
+    """When play_medium is active, caps.source changes do not clear manual profile."""
+    from homeassistant.helpers import entity_registry as er
+
+    device_id = await setup_jbl_device(hass)
+    registry = er.async_get(hass)
+    registry.async_update_entity("sensor.jbl_bar_1000_play_medium", disabled_by=None)
+    hass.states.async_set("sensor.jbl_bar_1000_source", "HDMI1")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "AIRPLAY")
+
+    caps = discover_jbl_capabilities(hass, device_id)
+    recorder = ServiceRecorder(hass)
+    recorder.register()
+    register_ai_task_mock(
+        hass, {"profile_id": "classical_orchestral", "confidence": "high"}
+    )
+    cache = ClassificationCache(hass, "shadowed_src_test")
+    await cache.async_load()
+    classifier = AiTaskClassifier(hass, "ai_task.local_llm")
+    adapter = JblSoundbarAdapter(hass, caps, write_spacing_s=0.0)
+    coordinator = AutoEqualizerCoordinator(
+        hass,
+        "shadowed_src_test",
+        CoordinatorConfig(
+            source_media_players=("media_player.spotify",),
+            video_sources=DEFAULT_VIDEO_SOURCES,
+            allow_music_on_video_sources=frozenset(),
+            debounce_miss_s=0.02,
+            restore_cinema=True,
+        ),
+        adapter,
+        cache,
+        classifier,
+        coalesce_s=0.01,
+    )
+    coordinator.set_dry_run(False)
+    coordinator.initialize_snapshots()
+
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Background TV source change while play_medium stays AIRPLAY must be ignored
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI2", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Real play_medium transition clears manual profile
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "BLUETOOTH", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Handoff: source="HDMI1" with play_medium="unknown" -> play_medium="AIRPLAY"
+    # triggers source_changed and clears manual profile
+    hass.states.async_set("sensor.jbl_bar_1000_source", "HDMI1")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "unknown")
+    coordinator.initialize_snapshots()
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "AIRPLAY", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Reconnect flap: play_medium goes "unavailable", source emits stale "HDMI1",
+    # then play_medium recovers to "AIRPLAY" -> manual profile must survive
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "unavailable", is_jbl=True
+    )
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI1", is_jbl=True
+    )
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "AIRPLAY", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Fallback: play_medium transitions "AIRPLAY" -> "unknown" over source="HDMI1"
+    # updates effective source to "hdmi1" and clears manual profile
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "unknown", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert coordinator._last_effective_source == "hdmi1"
+
+    # Backfill: when _last_effective_source is None, old_src seeds prev_src
+    coordinator._last_effective_source = None
+    coordinator._mode = DurableMode.MANUAL_OVERRIDE
+    coordinator._manual_profile = ProfileId.NIGHT_MUSIC
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "AIRPLAY", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert coordinator._last_effective_source == "airplay"
+    await coordinator.async_shutdown()
+
+
+async def test_select_profile_precheck_and_lock_race(hass: HomeAssistant) -> None:
+    """Pre-check preserves timers; post-pre-check race preserves state; auto wins."""
+    coordinator, recorder, _, _ = await _build_coordinator(hass)
+
+    # Pre-check SOUNDBAR_OFF preserves timers, generation, and manual state
+    coordinator._schedule_session_idle_timeout()
+    gen_before = coordinator._generation_id
+    hass.states.async_set("switch.jbl_bar_1000_power", "off")
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_OFF
+    assert coordinator.last_error is None
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert coordinator._idle_handle is not None
+    assert coordinator._generation_id == gen_before
+
+    # Pre-check SOUNDBAR_UNAVAILABLE preserves timers and state
+    hass.states.async_set("switch.jbl_bar_1000_power", "unavailable")
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_UNAVAILABLE
+    assert coordinator._idle_handle is not None
+    assert coordinator._generation_id == gen_before
+
+    # Pre-check SOUNDBAR_UNAVAILABLE when power=="on" and compute_diff is None
+    hass.states.async_set("switch.jbl_bar_1000_power", "on")
+    saved_eq = {
+        band: hass.states.get(ent).state  # type: ignore[union-attr]
+        for band, ent in coordinator.adapter.capabilities.eq_bands.items()
+    }
+    for ent in coordinator.adapter.capabilities.eq_bands.values():
+        hass.states.async_set(ent, "unavailable")
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_UNAVAILABLE
+    assert coordinator._idle_handle is not None
+    assert coordinator._generation_id == gen_before
+    for band, ent in coordinator.adapter.capabilities.eq_bands.items():
+        hass.states.async_set(ent, saved_eq[band])
+
+    # Post-pre-check race: power turns off while awaiting adapter._lock
+    hass.states.async_set("switch.jbl_bar_1000_power", "on")
+    await coordinator.adapter._lock.acquire()
+    task_race = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    )
+    await asyncio.sleep(0.01)
+    assert coordinator._idle_handle is None
+    hass.states.async_set("switch.jbl_bar_1000_power", "off")
+    coordinator.adapter._lock.release()
+    await task_race
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_OFF
+    assert coordinator.last_error is None
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Race: "auto" called while earlier async_select_profile awaits adapter._lock
+    hass.states.async_set("switch.jbl_bar_1000_power", "on")
+    recorder.calls.clear()
+    await coordinator.adapter._lock.acquire()
+    task_manual = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.LATIN_GROOVE.value)
+    )
+    await asyncio.sleep(0.01)
+    await coordinator.async_select_profile(MANUAL_PROFILE_AUTO)
+    coordinator.adapter._lock.release()
+    await task_manual
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert recorder.calls == []
+
+    # In-flight async_select_profile() is NOT preempted by same-source media/format
+    await coordinator.adapter._lock.acquire()
+    task_inflight = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    )
+    await asyncio.sleep(0.01)
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {"media_artist": "Miles", "media_album_name": "Blue", "media_title": "1"},
+    )
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_audio_format", "ATMOS", is_jbl=True
+    )
+    coordinator.adapter._lock.release()
+    await task_inflight
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.active_profile == ActiveProfile.NIGHT_MUSIC
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # set_enabled(False) -> set_enabled(True) invalidates in-flight manual select
+    await _emit_state(hass, coordinator, "media_player.spotify", "idle")
+    coordinator._manual_profile = None
+    coordinator._mode = DurableMode.IDLE
+    recorder.calls.clear()
+    await coordinator.adapter._lock.acquire()
+    task_disable = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.REGGAE_DUB.value)
+    )
+    await asyncio.sleep(0.01)
+    coordinator.set_enabled(False)
+    coordinator.set_enabled(True)
+    coordinator.adapter._lock.release()
+    await task_disable
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert recorder.calls == []
+
+    # source_changed while in-flight from IDLE preempts manual select
+    hass.states.async_set("sensor.jbl_bar_1000_audio_format", "STEREO")
+    coordinator._manual_profile = None
+    coordinator._mode = DurableMode.IDLE
+    recorder.calls.clear()
+    await coordinator.adapter._lock.acquire()
+    task_src = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.AMBIENT_CHILL.value)
+    )
+    await asyncio.sleep(0.01)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "AIRPLAY", is_jbl=True
+    )
+    coordinator.adapter._lock.release()
+    await task_src
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+    assert recorder.calls == []
+
+    # Competing paths do NOT preempt an in-flight manual select
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.spotify",
+        "playing",
+        {"media_artist": "Miles", "media_album_name": "Blue", "media_title": "1"},
+    )
+    await asyncio.sleep(0.06)
+    coordinator._mode = DurableMode.MUSIC_ACTIVE
+    coordinator._active_profile = ActiveProfile.CLASSICAL_ORCHESTRAL
+    coordinator._expected_profile = coordinator._profiles[
+        ProfileId.CLASSICAL_ORCHESTRAL
+    ]
+    coordinator._last_track_key = "album:miles\x1fblue"
+    coordinator._settle_until = 0.0
+    coordinator._post_wake_grace_until = 0.0
+    await coordinator.adapter._lock.acquire()
+    task_guarded = asyncio.create_task(
+        coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    )
+    await asyncio.sleep(0.01)
+    await _emit_state(
+        hass, coordinator, "number.jbl_bar_1000_eq_125_hz", "2.0", is_jbl=True
+    )
+    coordinator._maybe_schedule_unconverged_recovery()
+    await coordinator._reconcile_expected_profile()
+    await coordinator.async_invalidate_current_cache()
+    coordinator.adapter._lock.release()
+    await task_guarded
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.active_profile == ActiveProfile.NIGHT_MUSIC
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    await coordinator.async_shutdown()
+
+
+async def test_manual_profile_video_preservation_flaps_and_power_off_auto(
+    hass: HomeAssistant,
+) -> None:
+    """Manual profile survives same-source video/flaps; clears on real source/auto."""
+    coordinator, _, _, _ = await _build_coordinator(
+        hass,
+        source_players=("media_player.apple_tv",),
+    )
+    hass.states.async_set("sensor.jbl_bar_1000_source", "HDMI1")
+    hass.states.async_set("sensor.jbl_bar_1000_audio_format", "ATMOS")
+    coordinator.initialize_snapshots()
+
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Same-source media_player update preserves manual profile
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.apple_tv",
+        "playing",
+        {"device_class": "tv", "media_content_type": "movie", "media_title": "Ep 1"},
+    )
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # audio_format update preserves manual profile
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_audio_format", "DDP", is_jbl=True
+    )
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Transient HDMI1 -> unavailable -> HDMI1 flap preserves manual profile
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "unavailable", is_jbl=True
+    )
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI1", is_jbl=True
+    )
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Real source switch across unavailable gap (HDMI1 -> unavailable -> HDMI2)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "unavailable", is_jbl=True
+    )
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI2", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Returning to "auto" while power == "on" on video restores MOVIE_PASSIVE/cinema
+    await coordinator.async_select_profile(MANUAL_PROFILE_AUTO)
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Returning to "auto" while power == "off" on HDMI1 stays IDLE with MANUAL_RESET
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await _emit_state(
+        hass, coordinator, "switch.jbl_bar_1000_power", "off", is_jbl=True
+    )
+    assert coordinator._idle_handle is not None
+    await coordinator.async_select_profile(MANUAL_PROFILE_AUTO)
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.last_decision_reason == DecisionReason.MANUAL_RESET
+    assert coordinator._idle_handle is None
+
+    # Later wake + video transition restores cinema cleanly
+    await _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "on", is_jbl=True)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "TV", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+
+    # Real source change (HDMI1 -> HDMI2) clears manual override
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI2", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Non-video source change clears manual override to IDLE
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    hass.states.async_set("sensor.jbl_bar_1000_audio_format", "STEREO")
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "AIRPLAY", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
+
+    # Non-video transient flap (AIRPLAY -> unavailable -> AIRPLAY) preserves manual
+    await coordinator.async_select_profile(ProfileId.NIGHT_MUSIC.value)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "unavailable", is_jbl=True
+    )
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "AIRPLAY", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # Pausing/stopping monitored player while power == "on" does NOT arm idle timeout
+    await _emit_state(hass, coordinator, "media_player.apple_tv", "idle")
+    assert coordinator._idle_handle is None
+    await asyncio.sleep(0.15)
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator.manual_profile_option == ProfileId.NIGHT_MUSIC.value
+
+    # power=off expires MANUAL_OVERRIDE after idle timeout even if a player
+    # emits a playing update or audio_format changes while power is off
+    await _emit_state(
+        hass, coordinator, "switch.jbl_bar_1000_power", "off", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MANUAL_OVERRIDE
+    assert coordinator._idle_handle is not None
+    await _emit_state(
+        hass,
+        coordinator,
+        "media_player.apple_tv",
+        "playing",
+        {"media_content_type": "music", "media_title": "Late Song"},
+    )
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_audio_format", "STEREO", is_jbl=True
+    )
+    assert coordinator._idle_handle is not None
+    await asyncio.sleep(0.15)
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
     await coordinator.async_shutdown()
