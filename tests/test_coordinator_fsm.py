@@ -1474,3 +1474,218 @@ async def test_manual_profile_video_preservation_flaps_and_power_off_auto(
     assert coordinator.mode == DurableMode.IDLE
     assert coordinator.manual_profile_option == MANUAL_PROFILE_AUTO
     await coordinator.async_shutdown()
+
+
+async def _build_coordinator_with_play_medium(
+    hass: HomeAssistant,
+    *,
+    entry_id: str = "wake_race_test",
+) -> tuple[AutoEqualizerCoordinator, ServiceRecorder, FakeClock]:
+    """Build a coordinator with sensor.jbl_bar_1000_play_medium enabled."""
+    from homeassistant.helpers import entity_registry as er
+
+    device_id = await setup_jbl_device(hass)
+    registry = er.async_get(hass)
+    registry.async_update_entity("sensor.jbl_bar_1000_play_medium", disabled_by=None)
+    caps = discover_jbl_capabilities(hass, device_id)
+    recorder = ServiceRecorder(hass)
+    recorder.register()
+    register_ai_task_mock(hass, {"profile_id": "pop_vocal", "confidence": "high"})
+    fake_clock = FakeClock()
+    cache = ClassificationCache(hass, entry_id)
+    await cache.async_load()
+    classifier = AiTaskClassifier(hass, "ai_task.local_llm", monotonic_fn=fake_clock)
+    adapter = JblSoundbarAdapter(hass, caps, write_spacing_s=0.0)
+    coordinator = AutoEqualizerCoordinator(
+        hass,
+        entry_id,
+        CoordinatorConfig(
+            source_media_players=("media_player.spotify",),
+            video_sources=DEFAULT_VIDEO_SOURCES,
+            allow_music_on_video_sources=frozenset(),
+            debounce_miss_s=0.02,
+            restore_cinema=True,
+        ),
+        adapter,
+        cache,
+        classifier,
+        monotonic_fn=fake_clock,
+        coalesce_s=0.01,
+        post_wake_grace_s=0.05,
+        cinema_retry_delay_s=0.01,
+    )
+    coordinator.set_dry_run(False)
+    return coordinator, recorder, fake_clock
+
+
+async def test_same_poll_wake_race_restores_cinema(hass: HomeAssistant) -> None:
+    """Same-poll play_medium->TV followed by power->on restores CINEMA cleanly."""
+    coordinator, recorder, _ = await _build_coordinator_with_play_medium(
+        hass, entry_id="same_poll_wake"
+    )
+    hass.states.async_set("switch.jbl_bar_1000_power", "off")
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "off")
+    hass.states.async_set("sensor.jbl_bar_1000_source", "tv")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "unknown")
+    hass.states.async_set("number.jbl_bar_1000_eq_250_hz", "-0.5")
+    hass.states.async_set("number.jbl_bar_1000_eq_2000_hz", "1.0")
+    coordinator.initialize_snapshots()
+    coordinator._active_profile = ActiveProfile.POP_VOCAL
+
+    task = asyncio.create_task(
+        _emit_state(
+            hass, coordinator, "sensor.jbl_bar_1000_play_medium", "TV", is_jbl=True
+        )
+    )
+    task2 = asyncio.create_task(
+        _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "on", is_jbl=True)
+    )
+    await asyncio.gather(task, task2)
+
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert coordinator.last_decision_reason == DecisionReason.MOVIE_GUARD_ACTIVE
+    assert coordinator._wake_reconcile_handle is None
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_250_hz").state == "0.0"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_2000_hz").state == "0.0"  # type: ignore[union-attr]
+    assert recorder.calls[-1][1] == "turn_on"
+    await coordinator.async_shutdown()
+
+
+async def test_delayed_wake_on_video_restores_cinema(hass: HomeAssistant) -> None:
+    """Video event while power=off stays IDLE; later power=on reconciles CINEMA."""
+    coordinator, recorder, _ = await _build_coordinator_with_play_medium(
+        hass, entry_id="delayed_wake"
+    )
+    hass.states.async_set("switch.jbl_bar_1000_power", "off")
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "off")
+    hass.states.async_set("sensor.jbl_bar_1000_source", "tv")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "unknown")
+    hass.states.async_set("number.jbl_bar_1000_eq_250_hz", "-0.5")
+    coordinator.initialize_snapshots()
+    coordinator._active_profile = ActiveProfile.POP_VOCAL
+
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_play_medium", "TV", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_OFF
+    assert recorder.calls == []
+
+    await _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "on", is_jbl=True)
+    assert coordinator._wake_reconcile_handle is not None
+    await asyncio.sleep(0.1)
+
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_250_hz").state == "0.0"  # type: ignore[union-attr]
+    await coordinator.async_shutdown()
+
+
+async def test_same_poll_standby_race_no_writes(hass: HomeAssistant) -> None:
+    """Same-poll play_medium->unknown over tv followed by power->off emits 0 writes."""
+    coordinator, recorder, _ = await _build_coordinator_with_play_medium(
+        hass, entry_id="standby_race"
+    )
+    hass.states.async_set("switch.jbl_bar_1000_power", "on")
+    hass.states.async_set("sensor.jbl_bar_1000_source", "tv")
+    hass.states.async_set("sensor.jbl_bar_1000_play_medium", "AIRPLAY")
+    hass.states.async_set("number.jbl_bar_1000_eq_250_hz", "-0.5")
+    coordinator.initialize_snapshots()
+    coordinator._active_profile = ActiveProfile.POP_VOCAL
+
+    task = asyncio.create_task(
+        _emit_state(
+            hass,
+            coordinator,
+            "sensor.jbl_bar_1000_play_medium",
+            "unknown",
+            is_jbl=True,
+        )
+    )
+    task2 = asyncio.create_task(
+        _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "off", is_jbl=True)
+    )
+    await asyncio.gather(task, task2)
+
+    assert recorder.calls == []
+    assert coordinator.mode == DurableMode.IDLE
+    assert coordinator.last_error is None
+    await coordinator.async_shutdown()
+
+
+async def test_movie_passive_unavailable_sets_unconverged_and_recovers(
+    hass: HomeAssistant,
+) -> None:
+    """Unavailable JBL on MOVIE_PASSIVE sets UNCONVERGED and recovers automatically."""
+    coordinator, _, _, _ = await _build_coordinator(hass)
+    coordinator._active_profile = ActiveProfile.POP_VOCAL
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "unavailable")
+    for entity_id in coordinator.adapter.capabilities.eq_bands.values():
+        hass.states.async_set(entity_id, "unavailable")
+
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI1", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.UNCONVERGED
+    assert coordinator.last_decision_reason == DecisionReason.SOUNDBAR_UNAVAILABLE
+
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "off")
+    for band, entity_id in coordinator.adapter.capabilities.eq_bands.items():
+        if band != 125:
+            hass.states.async_set(entity_id, "0.0")
+    await _emit_state(
+        hass, coordinator, "number.jbl_bar_1000_eq_125_hz", "-1.0", is_jbl=True
+    )
+    await asyncio.sleep(0.05)
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+
+    # Also verify recovery when power transitions unavailable -> on
+    coordinator._active_profile = ActiveProfile.UNCONVERGED
+    hass.states.async_set("switch.jbl_bar_1000_power", "unavailable")
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "off")
+    await _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "on", is_jbl=True)
+    await asyncio.sleep(0.05)
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+    await coordinator.async_shutdown()
+
+
+async def test_post_wake_write_error_schedules_wake_reconcile(
+    hass: HomeAssistant,
+) -> None:
+    """Write error during post-wake grace schedules wake reconcile to finish CINEMA."""
+    coordinator, recorder, _, _ = await _build_coordinator(hass)
+    hass.states.async_set("switch.jbl_bar_1000_power", "off")
+    hass.states.async_set("switch.jbl_bar_1000_smart_mode", "off")
+    hass.states.async_set("number.jbl_bar_1000_eq_125_hz", "-1.0")
+    coordinator.initialize_snapshots()
+
+    should_fail = True
+    orig_maybe_fail = recorder._maybe_fail
+
+    def _controlled_fail() -> None:
+        if should_fail:
+            raise RuntimeError("Simulated wake write error")
+        orig_maybe_fail()
+
+    recorder._maybe_fail = _controlled_fail  # type: ignore[method-assign]
+
+    await _emit_state(hass, coordinator, "switch.jbl_bar_1000_power", "on", is_jbl=True)
+    await _emit_state(
+        hass, coordinator, "sensor.jbl_bar_1000_source", "HDMI1", is_jbl=True
+    )
+    assert coordinator.mode == DurableMode.MOVIE_PASSIVE
+    assert coordinator.active_profile == ActiveProfile.UNCONVERGED
+    assert coordinator._wake_reconcile_handle is not None
+
+    should_fail = False
+    await asyncio.sleep(0.1)
+    assert coordinator.active_profile == ActiveProfile.CINEMA
+    assert hass.states.get("switch.jbl_bar_1000_smart_mode").state == "on"  # type: ignore[union-attr]
+    assert hass.states.get("number.jbl_bar_1000_eq_125_hz").state == "0.0"  # type: ignore[union-attr]
+    await coordinator.async_shutdown()

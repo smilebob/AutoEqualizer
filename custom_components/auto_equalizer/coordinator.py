@@ -310,7 +310,7 @@ class AutoEqualizerCoordinator:
                         is_tv=(new_snap.device_class == "tv"),
                     )
                 ):
-                    await self._enter_movie_passive()
+                    await self._enter_movie_passive(verify_video=True)
                 return
             if (
                 old_snap is not None
@@ -324,7 +324,7 @@ class AutoEqualizerCoordinator:
                 return
             if self._pause_grace_handle is not None:
                 return
-            await self._enter_movie_passive()
+            await self._enter_movie_passive(verify_video=True)
             return
 
         if (
@@ -393,6 +393,8 @@ class AutoEqualizerCoordinator:
             self._cancel_handle("_idle_handle")
             self._post_wake_grace_until = self._monotonic() + self._post_wake_grace_s
             self._schedule_wake_reconcile()
+        elif new_norm == "on" and old_norm in _UNAVAILABLE_STATES:
+            self._maybe_schedule_unconverged_recovery()
 
     def _is_play_medium_shadowing_source(self) -> bool:
         """Return True while play_medium is active or temporarily unavailable."""
@@ -464,7 +466,7 @@ class AutoEqualizerCoordinator:
                 return
             if not is_effective_source_change and self._pause_grace_handle is not None:
                 return
-            await self._enter_movie_passive()
+            await self._enter_movie_passive(verify_video=True)
             return
 
         if not is_effective_source_change:
@@ -555,7 +557,7 @@ class AutoEqualizerCoordinator:
             return
 
         if self._is_video_active() and self.adapter.read_power_state() == "on":
-            await self._enter_movie_passive()
+            await self._enter_movie_passive(verify_video=True)
             return
 
         self._notify()
@@ -823,11 +825,34 @@ class AutoEqualizerCoordinator:
             self._last_error = None
         self._notify()
 
-    async def _enter_movie_passive(self) -> None:
+    async def _enter_movie_passive(self, *, verify_video: bool = False) -> None:
         self._cancel_handle("_pause_grace_handle")
         self._cancel_handle("_idle_handle")
         self._cancel_handle("_wake_reconcile_handle")
         generation = self._bump_generation()
+
+        # Yield one event-loop turn so same-poll DataUpdateCoordinator entity
+        # updates (e.g. switch.*_power right after sensor.*_play_medium under
+        # HA's eager_task_factory) finish writing to hass.states before acting.
+        await asyncio.sleep(0)
+        if not self._is_generation_active(generation):
+            return
+        if verify_video and (
+            self._active_eligible_music() is not None or not self._is_video_active()
+        ):
+            return
+
+        if self.adapter.read_power_state() == "off":
+            self._manual_profile = None
+            self._expected_profile = None
+            self._mode = DurableMode.IDLE
+            self._last_reason = DecisionReason.SOUNDBAR_OFF
+            self._notify()
+            return
+
+        # Cancel again in case _handle_power_change("on") scheduled wake reconcile
+        # during the same-poll yield above.
+        self._cancel_handle("_wake_reconcile_handle")
 
         previous_mode = self._mode
         self._mode = DurableMode.MOVIE_PASSIVE
@@ -835,7 +860,10 @@ class AutoEqualizerCoordinator:
         self._expected_profile = None
         self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
 
-        if previous_mode != DurableMode.MOVIE_PASSIVE and self.config.restore_cinema:
+        if (
+            previous_mode != DurableMode.MOVIE_PASSIVE
+            or self._active_profile == ActiveProfile.UNCONVERGED
+        ) and self.config.restore_cinema:
             await self._restore_cinema_profile(generation)
         else:
             self._notify()
@@ -851,12 +879,14 @@ class AutoEqualizerCoordinator:
         if (
             not result.succeeded
             and result.reason == DecisionReason.WRITE_ERROR_UNCONVERGED
+            and self.adapter.read_power_state() != "off"
         ):
             if self._cinema_retry_delay_s > 0:
                 await asyncio.sleep(self._cinema_retry_delay_s)
             if (
                 not self._is_generation_active(generation)
                 or self._mode != DurableMode.MOVIE_PASSIVE
+                or self.adapter.read_power_state() == "off"
             ):
                 return
             result = await self._apply_with_settle(cinema, generation)
@@ -870,10 +900,28 @@ class AutoEqualizerCoordinator:
         if result.succeeded:
             self._active_profile = ActiveProfile.CINEMA
             self._last_error = None
+            self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
+        elif result.reason == DecisionReason.SOUNDBAR_OFF or (
+            result.reason == DecisionReason.WRITE_ERROR_UNCONVERGED
+            and self.adapter.read_power_state() == "off"
+        ):
+            self._mode = DurableMode.IDLE
+            self._last_error = None
+            self._last_reason = DecisionReason.SOUNDBAR_OFF
         elif result.reason == DecisionReason.WRITE_ERROR_UNCONVERGED:
             self._active_profile = ActiveProfile.UNCONVERGED
             self._last_error = result.error
-        self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
+            self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
+            if self._monotonic() < self._post_wake_grace_until:
+                self._schedule_wake_reconcile()
+        elif result.reason == DecisionReason.SOUNDBAR_UNAVAILABLE:
+            self._active_profile = ActiveProfile.UNCONVERGED
+            self._last_error = None
+            self._last_reason = DecisionReason.SOUNDBAR_UNAVAILABLE
+            if self._monotonic() < self._post_wake_grace_until:
+                self._schedule_wake_reconcile()
+        else:
+            self._last_reason = DecisionReason.MOVIE_GUARD_ACTIVE
         self._notify()
 
     async def _apply_with_settle(
@@ -901,15 +949,35 @@ class AutoEqualizerCoordinator:
                 self._arm_settle_window()
 
     async def _reconcile_expected_profile(self) -> None:
-        expected = self._expected_profile
         if (
             not self._enabled
             or self._shutting_down
-            or self._mode != DurableMode.MUSIC_ACTIVE
+            or self._has_manual_profile_lock()
+            or self.adapter.read_power_state() != "on"
+            or (self._decision_task is not None and not self._decision_task.done())
+        ):
+            return
+
+        if self._mode == DurableMode.IDLE:
+            if self._active_eligible_music() is None and self._is_video_active():
+                await self._enter_movie_passive(verify_video=True)
+            return
+
+        if self._mode == DurableMode.MOVIE_PASSIVE:
+            if (
+                not self._dry_run
+                and self._active_profile == ActiveProfile.UNCONVERGED
+                and self.config.restore_cinema
+            ):
+                generation = self._bump_generation()
+                await self._restore_cinema_profile(generation)
+            return
+
+        expected = self._expected_profile
+        if (
+            self._mode != DurableMode.MUSIC_ACTIVE
             or expected is None
             or self._active_eligible_music() is None
-            or self._has_manual_profile_lock()
-            or (self._decision_task is not None and not self._decision_task.done())
         ):
             return
         generation = self._bump_generation()
@@ -962,7 +1030,7 @@ class AutoEqualizerCoordinator:
         if not self._enabled or self._shutting_down:
             return
         if self._active_eligible_music() is None and self._is_video_active():
-            self._spawn_bg_task(self._enter_movie_passive())
+            self._spawn_bg_task(self._enter_movie_passive(verify_video=True))
 
     def _schedule_wake_reconcile(self) -> None:
         self._cancel_handle("_wake_reconcile_handle")
