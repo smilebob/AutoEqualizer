@@ -7,3 +7,4 @@ __pycache__/
 *.egg-info/
 concepts_brief.md
 design_draft.md
+site_dist/

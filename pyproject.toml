@@ -41,6 +41,9 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+"site/**" = ["E501"]
+
 [tool.mypy]
 python_version = "3.13"
 disallow_untyped_defs = true

@@ -1,12 +1,54 @@
-<img src="custom_components/auto_equalizer/brand/icon.png" alt="AutoEqualizer" width="96" />
+<img src="custom_components/auto_equalizer/brand/icon.png" alt="AutoEqualizer for Home Assistant" width="96" />
 
-# AutoEqualizer
+# AutoEqualizer for Home Assistant — AI 7-Band Equalizer for JBL Bar (HACS)
 
+[![Validate](https://github.com/smilebob/AutoEqualizer/actions/workflows/validate.yml/badge.svg)](https://github.com/smilebob/AutoEqualizer/actions/workflows/validate.yml)
+[![Latest Release](https://img.shields.io/github/v/release/smilebob/AutoEqualizer)](https://github.com/smilebob/AutoEqualizer/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![EQ Guide](https://img.shields.io/badge/Interactive_EQ_Guide-EN%20%7C%20FR-ff6b2c)](https://smilebob.github.io/AutoEqualizer/)
 
-Home Assistant custom integration (HACS) that automatically adapts the audio settings of a **JBL Bar (JBL One series: Bar 300, 500, 700, 800, 1000, 1300, 1300X MK1 & MK2)** soundbar (controlled locally via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) based on the music currently playing.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=smilebob&repository=AutoEqualizer&category=integration)
 
-AutoEqualizer observes configured `media_player` sources (music, podcasts, and live radio), classifies audio through Home Assistant's native [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) action into a closed catalog of 11 active acoustic profiles (plus manual-only `night_music`, `neutral`, and a fixed `cinema` profile), caches results persistently in `.storage`, writes only the minimal EQ differential to the soundbar, lets you customize any editable curve in the Options Flow (`-12.0..+12.0 dB`, step `0.5 dB`), exposes a manual profile selector (`select.autoequalizer_profile`), yields to manual overrides, and restores `cinema` when video/TV playback starts.
+Home Assistant custom integration (HACS) that automatically adapts the **7-band equalizer** and `smart_mode` of a **JBL Bar (JBL One series: Bar 300, 500, 700, 800, 1000, 1300, 1300X MK1 & MK2)** soundbar (controlled locally via [SH1FT-W/jbl-bar](https://github.com/SH1FT-W/jbl-bar)) based on the music, podcast, or radio currently playing.
+
+AutoEqualizer observes configured `media_player` sources, classifies audio through Home Assistant's native [`ai_task.generate_data`](https://www.home-assistant.io/integrations/ai_task/) action (local **Ollama** or cloud LLMs) into a closed catalog of 11 active acoustic profiles (plus manual-only `night_music`, `neutral`, and fixed `cinema`), caches results persistently in `.storage`, writes only the minimal EQ differential locally, yields to manual overrides, and restores flat `0.0 dB` + `cinema` Smart Mode when video/TV playback starts.
+
+## Why AutoEqualizer vs. JBL One App
+
+| Feature | JBL One App (Stock) | AutoEqualizer (HACS) |
+| :--- | :--- | :--- |
+| **EQ Precision** | 3-band manual (Bass / Mid / Treble) | **7-band automated** (`125 Hz – 8 kHz`, `0.5 dB` step) |
+| **Per-Genre Switching** | Manual every track/playlist | **Automatic** via `ai_task` + persistent `.storage` cache |
+| **Smart Mode Handling** | Easy to leave ON during music | **OFF for music**, auto-restored ON for TV/movies |
+| **Hardware Voicing** | One generic curve | **3 calibrated tiers**: `compact`, `subwoofer` (10"), `flagship` (12" / dual-8") |
+| **AI Privacy & Keys** | N/A | **0 API keys stored** — supports 100% local Ollama |
+| **Manual Overrides** | Overwritten by naive automations | **Yields cleanly** after the `22 s` settle window |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    MP["media_player\n(Spotify / AirPlay / Cast / MA)"] --> AE["AutoEqualizer FSM"]
+    AE --> CACHE[".storage Cache\n(0 LLM calls on hits)"]
+    CACHE -->|miss| AI["ai_task.generate_data\n(Ollama / OpenAI / Gemini / Anthropic)"]
+    AI --> PROF["14 Immutable 7-Band Profiles\n(profiles.py)"]
+    CACHE -->|hit| PROF
+    PROF -->|"minimal diff (local)"| JBL["SH1FT-W/jbl-bar\n(JBL One Soundbar)"]
+```
+
+## Compatible JBL Bar Models & Interactive 7-Band EQ Guides
+
+| Model | Channels & Subwoofer | AutoEqualizer Tier | Dedicated EQ Guide |
+| :--- | :--- | :---: | :--- |
+| **JBL Bar 300 (MK1 & MK2)** | 5.0 all-in-one (no external sub) | `compact` | [Bar 300 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-300-eq-settings/) |
+| **JBL Bar 500 (MK1 & MK2)** | 5.1 · 10" wireless sub | `subwoofer` | [Bar 500 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-500-eq-settings/) |
+| **JBL Bar 700 (MK1 & MK2)** | 5.1 detachable · 10" sub | `subwoofer` | [Bar 700 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-700-eq-settings/) |
+| **JBL Bar 800 (MK1 & MK2)** | 5.1.2 Dolby Atmos · 10" sub | `subwoofer` | [Bar 800 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-800-eq-settings/) |
+| **JBL Bar 1000 (MK1 & MK2)** | 7.1.4 Dolby Atmos · 10" sub | `subwoofer` | [Bar 1000 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-1000-eq-settings/) |
+| **JBL Bar 1300 (MK1 & MK2)** | 11.1.4 · 10" (MK1) / 12" (MK2) | `subwoofer` / `flagship` | [Bar 1300 EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-1300-eq-settings/) |
+| **JBL Bar 1300X (MK1 & MK2)** | 11.1.4 · 12" / dual-8" sub | `flagship` | [Bar 1300X EQ Settings](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-1300x-eq-settings/) |
+
+Browse the full [Interactive 14-Profile Visualizer (EN/FR)](https://smilebob.github.io/AutoEqualizer/en/profiles/), the [`ai_task` & Ollama guide](https://smilebob.github.io/AutoEqualizer/en/home-assistant-ai-task-ollama-eq/), the [Smart Mode guide](https://smilebob.github.io/AutoEqualizer/en/jbl-bar-smart-mode-music-vs-movie/), and the [Spotify/AirPlay/Chromecast setup](https://smilebob.github.io/AutoEqualizer/en/spotify-airplay-chromecast-jbl-bar/).
 
 ## Prerequisites
 
@@ -125,6 +167,12 @@ uv pip install --python .venv/bin/python pytest-homeassistant-custom-component p
 .venv/bin/mypy custom_components/auto_equalizer
 .venv/bin/pytest --cov=custom_components/auto_equalizer --cov-report=term-missing --cov-fail-under=80
 ```
+
+## FAQ
+
+- **How is AutoEqualizer different from AutoEq?** AutoEq is a static headphone frequency-correction database. AutoEqualizer is a Home Assistant custom integration (HACS) that dynamically switches 7-band EQ curves on JBL Bar soundbars based on currently playing media.
+- **Does it require a paid cloud API?** No. It uses Home Assistant's native `ai_task.generate_data` action, so you can run 100% locally with **Ollama** (or connect OpenAI, Gemini, Anthropic, or OpenRouter). Cached albums trigger zero extra LLM calls.
+- **Is it safe to try?** Yes. `switch.autoequalizer_dry_run` defaults to `on` on first install so you can inspect decisions before allowing hardware writes.
 
 ## License
 
