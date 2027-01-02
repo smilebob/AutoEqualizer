@@ -811,16 +811,21 @@ def _build_profiles(lang: str, base_url: str, base_path: str, gsc_token: str) ->
     )
 
 
-def _build_root_index(base_url: str, base_path: str) -> str:
+def _build_root_index(base_url: str, base_path: str, gsc_token: str = "") -> str:
     en_href = _prefix_path(base_path, "/en/")
     fr_href = _prefix_path(base_path, "/fr/")
+    gsc_meta = (
+        f'\n  <meta name="google-site-verification" content="{html.escape(gsc_token)}">'
+        if gsc_token
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AutoEqualizer for Home Assistant — AI 7-Band EQ for JBL Bar</title>
-  <meta name="description" content="Official AutoEqualizer documentation, 7-band EQ guides for JBL Bar 300/500/700/800/1000/1300/1300X, and HACS setup in English and French.">
+  <meta name="description" content="Official AutoEqualizer documentation, 7-band EQ guides for JBL Bar 300/500/700/800/1000/1300/1300X, and HACS setup in English and French.">{gsc_meta}
   <link rel="canonical" href="{_abs_url(base_url, "/en/")}">
   <link rel="alternate" hreflang="en" href="{_abs_url(base_url, "/en/")}">
   <link rel="alternate" hreflang="fr" href="{_abs_url(base_url, "/fr/")}">
@@ -957,7 +962,7 @@ def build_site(
         ("/en/profiles/", "/fr/profils/"),
     ]
 
-    _write("/", _build_root_index(base_url, base_path))
+    _write("/", _build_root_index(base_url, base_path, gsc_token))
     _write("/en/", _build_home("en", base_url, base_path, gsc_token))
     _write("/fr/", _build_home("fr", base_url, base_path, gsc_token))
     _write("/en/profiles/", _build_profiles("en", base_url, base_path, gsc_token))
