@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-equalizer"
-version = "0.4.1"
+version = "0.4.2"
 description = "Home Assistant custom integration to adapt JBL Bar (JBL One series) EQ automatically via ai_task"
 requires-python = ">=3.13"
 license = "GPL-3.0-or-later"
